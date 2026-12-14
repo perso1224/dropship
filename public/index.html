@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1b5e20">
+<title>Store Reality Check</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1 data-i18n="app_title"></h1>
+    <p class="tagline" data-i18n="tagline"></p>
+  </div>
+  <button id="lang" type="button" class="ghost" aria-label="Language">EN</button>
+</header>
+
+<main>
+  <section id="login" class="card" hidden>
+    <form id="loginForm">
+      <label for="code" data-i18n="code_label"></label>
+      <input id="code" type="password" autocomplete="current-password" required minlength="8">
+      <button type="submit" class="primary" data-i18n="code_save"></button>
+      <p id="loginMsg" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="app" hidden>
+    <div id="workspace"></div>
+    <div class="card small">
+      <p id="status"></p>
+      <button id="logout" type="button" class="ghost" data-i18n="logout"></button>
+    </div>
+  </section>
+</main>
+
+<footer data-i18n="footer"></footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

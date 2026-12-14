@@ -1,0 +1,81 @@
+// Store Reality Check — phone-first single page. Plain ES module, no build step.
+const $ = (id) => document.getElementById(id);
+const CODE_KEY = "src_code";
+const LANG_KEY = "src_lang";
+
+let STR = {};
+let lang = localStorage.getItem(LANG_KEY) || "tr";
+export const t = (k) => (STR[lang] && STR[lang][k]) || (STR.en && STR.en[k]) || k;
+export const getLang = () => lang;
+
+/** fetch wrapper that adds the access code and returns {ok, status, data}. */
+export async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}), "X-Access-Code": localStorage.getItem(CODE_KEY) || "" };
+  let r;
+  try {
+    r = await fetch(path, { ...opts, headers });
+  } catch {
+    return { ok: false, status: 0, data: { error: { code: "network" } } };
+  }
+  let data = {};
+  try { data = await r.json(); } catch { /* non-JSON */ }
+  if (r.status === 401) showLogin(t("code_wrong"));
+  return { ok: r.ok && data.ok !== false, status: r.status, data };
+}
+
+const renderers = [];
+export function onRender(fn) { renderers.push(fn); }
+
+function render() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
+  $("lang").textContent = lang === "en" ? "TR" : "EN";
+  document.title = t("app_title");
+  renderStatus();
+  renderers.forEach((fn) => fn());
+}
+
+let health = null;
+function renderStatus() {
+  if (!health) return;
+  const parts = [`${t("status_llm")}: ${health.llmPrimaryConfigured ? t("configured") : t("not_configured")}`];
+  if (health.limitsEnabled) {
+    const u = health.usage;
+    parts.push(`${t("limits")}: ${u.usedIp}/${u.limits.perIpPerDay}`);
+  } else parts.push(t("limits_off"));
+  if (health.demoMode) parts.push(t("demo_mode"));
+  $("status").textContent = parts.join(" · ");
+}
+
+export async function refreshHealth() {
+  const r = await api("/api/health");
+  if (r.ok) { health = r.data; renderStatus(); }
+  return r;
+}
+
+function showLogin(msg = "") {
+  $("app").hidden = true;
+  $("login").hidden = false;
+  $("loginMsg").textContent = msg;
+}
+
+async function tryEnter() {
+  const r = await refreshHealth();
+  if (r.ok) { $("login").hidden = true; $("app").hidden = false; return; }
+  const code = r.data?.error?.code;
+  showLogin(code === "access_not_configured" ? t("code_not_configured")
+    : code === "network" ? t("network_error")
+    : localStorage.getItem(CODE_KEY) ? t("code_wrong") : "");
+}
+
+$("loginForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  localStorage.setItem(CODE_KEY, $("code").value.trim());
+  tryEnter();
+});
+$("logout").onclick = () => { localStorage.removeItem(CODE_KEY); showLogin(); };
+$("lang").onclick = () => { lang = lang === "en" ? "tr" : "en"; localStorage.setItem(LANG_KEY, lang); render(); };
+
+STR = await (await fetch("/i18n.json")).json();
+render();
+if (localStorage.getItem(CODE_KEY)) tryEnter(); else showLogin();

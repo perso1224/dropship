@@ -1,0 +1,36 @@
+{
+  "en": {
+    "app_title": "Store Reality Check",
+    "tagline": "What is really left after VAT, duty, fees and refunds, per market.",
+    "code_label": "Access code",
+    "code_save": "Continue",
+    "code_wrong": "Wrong access code.",
+    "code_not_configured": "The app owner has not set an access code yet.",
+    "status_llm": "AI provider",
+    "configured": "configured",
+    "not_configured": "not configured",
+    "limits": "Daily uses",
+    "limits_off": "Daily limits are off (no storage connected).",
+    "demo_mode": "Offline demo mode",
+    "logout": "Forget code",
+    "network_error": "Connection problem. Try again.",
+    "footer": "Estimates only. Not legal, tax or customs advice."
+  },
+  "tr": {
+    "app_title": "Mağaza Gerçeklik Testi",
+    "tagline": "KDV, gümrük, ödeme ücreti ve iadeler sonrası pazar bazında gerçekte ne kalıyor.",
+    "code_label": "Erişim kodu",
+    "code_save": "Devam",
+    "code_wrong": "Erişim kodu yanlış.",
+    "code_not_configured": "Uygulama sahibi henüz erişim kodu ayarlamadı.",
+    "status_llm": "Yapay zekâ sağlayıcısı",
+    "configured": "ayarlı",
+    "not_configured": "ayarlı değil",
+    "limits": "Günlük kullanım",
+    "limits_off": "Günlük limitler kapalı (depolama bağlı değil).",
+    "demo_mode": "Çevrimdışı demo modu",
+    "logout": "Kodu unut",
+    "network_error": "Bağlantı sorunu. Tekrar dene.",
+    "footer": "Yalnızca tahmindir. Hukuki, vergi veya gümrük tavsiyesi değildir."
+  }
+}
