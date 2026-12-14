@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://shop.example.com/</loc></url>
+<url><loc>https://shop.example.com/products/glow-serum</loc></url>
+<url><loc>https://shop.example.com/products/desk-lamp</loc></url>
+<url><loc>https://other.example.net/products/not-ours</loc></url>
+</urlset>

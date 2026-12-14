@@ -15,6 +15,12 @@ functions/api/          Pages Functions routes (TypeScript)
   health.ts             GET  /api/health
   probe/index.ts        GET  /api/probe          hidden probe page
   probe/check.ts        GET  /api/probe/check    probe one store
+  ingest/index.ts       POST /api/ingest         start a report from a store URL (1 usage unit, returns a ticket)
+  ingest/pages.ts       POST /api/ingest/pages   read JSON-LD from ≤5 product pages (route 2)
+  ingest/csv.ts         POST /api/ingest/csv     products grouped from a Shopify CSV by the browser (1 usage unit)
+  store-info.ts         POST /api/store-info     home page + shipping/refund policies
+src/ingest/             Product model, products.json / JSON-LD / CSV mappers, store info, product selection
+public/csv.js           CSV parsing in the browser (large files never hit the Function CPU limit)
 src/lib/                shared code: fetcher, URL guard, access, KV limits, HTML helpers
 src/                    feature modules (ingest, margin, llm, ...)
 config/rules/           duty/VAT rules per market (source, checked_on, confidence)

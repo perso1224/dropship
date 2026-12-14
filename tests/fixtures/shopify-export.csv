@@ -1,0 +1,7 @@
+Handle,Title,Body (HTML),Vendor,Product Category,Type,Tags,Published,Option1 Name,Option1 Value,Option2 Name,Option2 Value,Variant SKU,Variant Price,Variant Compare At Price,Variant Barcode,Image Src,Status
+posture-belt,Posture Corrector Belt,"<p>Fixes your posture <b>instantly</b>.</p>
+<p>Doctor recommended, ""clinically proven"".</p>",Synthetic Co,,Health,"posture, belt",true,Size,S,,,PB-S,24.99,39.99,,https://img.example.com/pb1.jpg,active
+posture-belt,,,,,,,,,M,,,PB-M,24.99,39.99,,https://img.example.com/pb2.jpg,
+posture-belt,,,,,,,,,,,,,,,,https://img.example.com/pb3.jpg,
+led-strip,LED Strip 5m,<p>Works with every smart home system.</p>,Synthetic Co,,Electronics,led,true,Title,Default Title,,,LED-5,19.00,,5901234123457,https://img.example.com/led.jpg,active
+old-item,Old Item,<p>Gone</p>,Synthetic Co,,Misc,,false,Title,Default Title,,,OLD-1,5.00,,,,archived

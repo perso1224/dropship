@@ -21,9 +21,10 @@ export function htmlToText(html: string): string {
     html
       .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1>/gi, " ")
       .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, "\n")
+      .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article|\/ul|\/ol|\/table|hr)\b[^>]*>/gi, "\n")
       .replace(/<li\b[^>]*>/gi, "\n- ")
-      .replace(/<[^>]+>/g, " "),
+      .replace(/<\/?(td|th|img|input|button|label)\b[^>]*>/gi, " ")
+      .replace(/<[^>]+>/g, ""),
   )
     .replace(/[ \t ]+/g, " ")
     .replace(/ *\n */g, "\n")
@@ -73,8 +74,16 @@ export function sitemapLocs(xml: string): string[] {
 
 /** Main content of a Shopify policy page, as text. */
 export function policyText(html: string): string {
-  const m =
-    html.match(/<div[^>]+class=["'][^"']*shopify-policy__body[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/i) ??
-    html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i);
-  return htmlToText(m ? m[1]! : html);
+  const lower = html.toLowerCase();
+  let start = lower.indexOf("shopify-policy__body");
+  if (start >= 0) start = lower.indexOf(">", start) + 1;
+  else {
+    start = lower.search(/<main\b/);
+    if (start >= 0) start = lower.indexOf(">", start) + 1;
+  }
+  if (start <= 0) return htmlToText(html.slice(0, 200_000));
+  let end = lower.indexOf("</main>", start);
+  if (end < 0) end = lower.search(/<footer\b/);
+  if (end < start) end = start + 100_000;
+  return htmlToText(html.slice(start, end));
 }

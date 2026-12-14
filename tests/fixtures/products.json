@@ -1,0 +1,8 @@
+{"products":[
+ {"id":1,"title":"Glow Serum 30ml","handle":"glow-serum","body_html":"<p>Vitamin C serum.</p><p>Erases wrinkles <strong>overnight</strong>!</p>","vendor":"Lumo Labs","product_type":"Skincare","tags":["serum","vitamin c"],
+  "variants":[{"price":"29.90","compare_at_price":"49.90","sku":"GS-30"}],"images":[{"src":"a"},{"src":"b"}],"options":[{"name":"Title","values":["Default Title"]}]},
+ {"id":2,"title":"Desk Lamp","handle":"desk-lamp","body_html":"<ul><li>Aluminium</li><li>USB-C</li></ul>","vendor":"Lumo Labs","product_type":"Home","tags":"lighting, desk",
+  "variants":[{"price":"59.00","compare_at_price":null,"sku":"DL-B"},{"price":"64.00","compare_at_price":null,"sku":"DL-W"}],"images":[{"src":"c"}],"options":[{"name":"Color","values":["Black","White"]}]},
+ {"id":3,"title":"Kids Raincoat","handle":"kids-raincoat","body_html":"","vendor":"Lumo Labs","product_type":"Apparel","tags":[],
+  "variants":[{"price":"35.00","sku":"KR-S"},{"price":"35.00","sku":"KR-M"}],"images":[],"options":[{"name":"Size","values":["S","M"]}]}
+]}

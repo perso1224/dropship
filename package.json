@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "check": "tsc --noEmit && vitest run"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "check": "npm run typecheck && vitest run"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261211.1",
+    "@types/node": "^22.20.8",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
   }

@@ -1,4 +1,6 @@
 // Store Reality Check — phone-first single page. Plain ES module, no build step.
+import { mountReport } from "./report.js";
+
 const $ = (id) => document.getElementById(id);
 const CODE_KEY = "src_code";
 const LANG_KEY = "src_lang";
@@ -77,5 +79,6 @@ $("logout").onclick = () => { localStorage.removeItem(CODE_KEY); showLogin(); };
 $("lang").onclick = () => { lang = lang === "en" ? "tr" : "en"; localStorage.setItem(LANG_KEY, lang); render(); };
 
 STR = await (await fetch("/i18n.json")).json();
+mountReport({ api, t, onRender, refreshHealth });
 render();
 if (localStorage.getItem(CODE_KEY)) tryEnter(); else showLogin();
