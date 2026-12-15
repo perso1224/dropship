@@ -11,12 +11,16 @@ const VIEW_KEY = "src_view";
 const MARKETS_KEY = "src_markets";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
+/**
+ * `preset` (sample report): a finished report from static data. No API, store or AI call is made:
+ * the input card is not drawn and every control that would recalculate is disabled.
+ */
+export function mountReport({ api, t, getLang, onRender, refreshHealth, preset = null }) {
   const root = document.getElementById("workspace");
   const fmt = (k, vars) => Object.entries(vars).reduce((s, [a, b]) => s.split(`{${a}}`).join(b), t(k));
   let state = null; // { steps, catalog, info, currency, currencySource, error, failedPages, busy, ticket, buckets }
   let view = localStorage.getItem(VIEW_KEY) === "pro" ? "pro" : "simple";
-  let markets = (() => {
+  let markets = preset ? [...preset.markets] : (() => {
     try { const m = JSON.parse(localStorage.getItem(MARKETS_KEY)); return Array.isArray(m) && m.length ? MARKETS.filter((x) => m.includes(x)) : [...MARKETS]; } catch { return [...MARKETS]; }
   })();
   let showBest = false;
@@ -31,7 +35,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
   const recompute = () => (state?.catalog?.products?.length && !state.busy ? margin.compute(priced(), state.currency, markets) : Promise.resolve());
   const summaryBody = () => ({ ticket: state.ticket, lang: getLang(), ...margin.bodyFor(priced(), state.currency, markets), analysis: ai.counts(state.catalog.products) });
 
-  root.innerHTML = `
+  root.innerHTML = preset ? `<section id="out" aria-live="polite"></section>` : `
     <section class="card no-print" id="inputCard">
       <form id="urlForm">
         <label for="url" data-i18n="url_label"></label>
@@ -56,7 +60,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
 
   function setBusy(b) {
     state.busy = b;
-    for (const id of ["go", "csvGo"]) $(id).disabled = b || ai.st.running;
+    for (const id of ["go", "csvGo"]) if ($(id)) $(id).disabled = b || ai.st.running;
   }
 
   function step(key, status, extra = "") {
@@ -183,8 +187,8 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
     await analyse();
   }
 
-  $("urlForm").addEventListener("submit", (e) => { e.preventDefault(); if (!state?.busy && !ai.st.running) runUrl($("url").value.trim()); });
-  $("csvGo").onclick = () => { const f = $("csvFile").files[0]; if (f && !state?.busy && !ai.st.running) runCsv(f, $("csvCur").value); };
+  if (!preset) $("urlForm").addEventListener("submit", (e) => { e.preventDefault(); if (!state?.busy && !ai.st.running) runUrl($("url").value.trim()); });
+  if (!preset) $("csvGo").onclick = () => { const f = $("csvFile").files[0]; if (f && !state?.busy && !ai.st.running) runCsv(f, $("csvCur").value); };
   root.querySelectorAll('input[name="mk"]').forEach((el) => {
     el.onchange = () => {
       const picked = [...root.querySelectorAll('input[name="mk"]:checked')].map((x) => x.value);
@@ -350,13 +354,13 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
   function draw() {
     const out = $("out");
     if (!state) { out.innerHTML = ""; return; }
-    let h = stepsHtml();
+    let h = preset ? `<section class="card banner sample" role="note"><strong>${t("sample_title")}</strong> ${t("sample_note")}</section>` : stepsHtml();
     const c = state.catalog;
     const pro = view === "pro";
     if (state.error || (c && c.route === "none" && !state.busy)) h += failCard();
     else if (c && c.products.length) {
       if (!state.busy && state.currency && margin.state.result) {
-        const stale = Boolean(ai.st.summary) && JSON.stringify(summaryBody()) !== ai.st.summaryKey;
+        const stale = !preset && Boolean(ai.st.summary) && JSON.stringify(summaryBody()) !== ai.st.summaryKey;
         h += toolbar() + banner()
           + margin.assumptionsHtml(state.currency, pro)
           + margin.verdictHtml(state.currency)
@@ -368,6 +372,12 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
       } else h += (margin.state.error ? `<section class="card"><p class="error">${esc(margin.state.error)}</p></section>` : "") + (margin.state.loading ? `<section class="card"><p class="muted">⏳ ${t("margin_loading")}</p></section>` : "") + storeCard() + plainProducts();
     }
     out.innerHTML = h;
+    if (preset) {
+      // Read-only: nothing may trigger a calculation or a call.
+      out.querySelectorAll("input, select, #sumRefresh").forEach((el) => { el.disabled = true; });
+      bind();
+      return;
+    }
     bind();
     if (state.error || c?.route === "none") document.getElementById("csvBox").open = true;
   }
@@ -391,6 +401,20 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
     if (sr) sr.onclick = async () => { sr.disabled = true; await ai.summarize(summaryBody()); refreshHealth(); };
   }
 
-  onRender(() => { $("url").placeholder = t("url_placeholder"); draw(); });
+  if (preset) {
+    state = {
+      steps: [], catalog: structuredClone(preset.catalog), info: preset.info, currency: preset.currency, currencySource: "user",
+      error: null, failedPages: 0, busy: false, ticket: null, buckets: {}, excluded: preset.catalog.excluded, excludedCount: preset.catalog.excludedCount,
+    };
+    for (const r of preset.analysis) ai.st.byId[r.id] = r;
+    ai.st.provider = "sample";
+    margin.state.result = preset.margin;
+    margin.state.key = JSON.stringify(margin.bodyFor(priced(), state.currency, markets));
+  }
+  onRender(() => {
+    if (preset) ai.st.summary = preset.summary[getLang()] || preset.summary.en;
+    else $("url").placeholder = t("url_placeholder");
+    draw();
+  });
   return { getState: () => state };
 }

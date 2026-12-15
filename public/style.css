@@ -92,3 +92,6 @@ ul.claims li { border-left: 3px solid #c62828; padding: .2rem .6rem; margin: .4r
   .scroll { overflow: visible; }
   footer { display: block; }
 }
+.samplelink { max-width: 900px; margin: 0 auto; padding: 0 1rem; }
+.samplelink a, .tagline a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--accent); }
+.banner.sample { background: #e8f0fe; border-color: #6b8fd6; }
