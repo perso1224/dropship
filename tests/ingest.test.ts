@@ -82,7 +82,8 @@ describe("catalog ingestion", () => {
     });
     const r = await ingestCatalog(BASE, new Fetcher({ fetchImpl: impl, delayMs: 0 }));
     expect(r.route).toBe("jsonld");
-    expect(r.attempts[0]).toMatchObject({ route: "products_json", ok: false, detail: "blocked (HTTP 403)" });
+    expect(r.attempts[0]).toMatchObject({ route: "products_json", ok: false, code: "blocked", status: 403 });
+    expect(r.attempts[1]).toMatchObject({ route: "sitemap", ok: true });
     expect(r.pendingUrls).toEqual([`${BASE}/products/glow-serum`, `${BASE}/products/desk-lamp`]);
   });
 
@@ -94,7 +95,7 @@ describe("catalog ingestion", () => {
     const r = await ingestProductPages(BASE, [`${BASE}/products/glow-serum`, `${BASE}/products/desk-lamp`, "https://evil.example.org/products/x"], new Fetcher({ fetchImpl: impl, delayMs: 0 }));
     expect(r.products).toHaveLength(1);
     expect(r.products[0]).toMatchObject({ title: "Glow Serum 30ml", price: 29.9, currency: "EUR", gtin: "4006381333931", vendor: "Lumo Labs", imagesCount: 2, source: "jsonld" });
-    expect(r.failed.map((x) => x.reason)).toEqual(["no JSON-LD Product on page", "not a product URL of this store"]);
+    expect(r.failed.map((x) => x.code)).toEqual(["no_jsonld", "url_blocked"]);
     expect(calls).not.toContain("https://evil.example.org/products/x");
   });
 

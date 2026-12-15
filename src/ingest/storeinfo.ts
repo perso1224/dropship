@@ -5,6 +5,7 @@
 import { Fetcher, isOk, BudgetExhausted } from "../lib/fetcher";
 import { extractJsonLd, ldHasType, policyText, htmlToText } from "../lib/html";
 import { currencyFromHtml } from "./catalog";
+import { classify, failCheck, NOT_TRIED, type Check } from "../lib/reasons";
 
 export const POLICY_TEXT_MAX = 3000;
 
@@ -12,6 +13,8 @@ export interface PolicyInfo {
   found: boolean;
   url: string;
   status: number;
+  /** Why it was (not) found; code "ok" when found. */
+  check: Check;
   /** Plain text, truncated. */
   text: string;
   textLength: number;
@@ -73,7 +76,26 @@ function snippet(text: string, start: number, len: number): string {
 }
 
 function emptyPolicy(url: string): PolicyInfo {
-  return { found: false, url, status: 0, text: "", textLength: 0 };
+  return { found: false, url, status: 0, check: NOT_TRIED, text: "", textLength: 0 };
+}
+
+export const POLICY_PATHS = { shipping: "/policies/shipping-policy", refund: "/policies/refund-policy" } as const;
+const MIN_POLICY_CHARS = 80;
+
+/** Fetch one Shopify policy page and read its text. One request (redirects aside). */
+export async function fetchPolicy(base: string, key: keyof typeof POLICY_PATHS, f: Fetcher): Promise<PolicyInfo> {
+  const p = emptyPolicy(`${base}${POLICY_PATHS[key]}`);
+  const r = await f.get(p.url, { maxBytes: 600_000 });
+  p.status = r.status;
+  p.check = classify(r);
+  if (p.check.ok) {
+    const t = policyText(r.text);
+    p.found = t.length > MIN_POLICY_CHARS;
+    p.text = t.slice(0, POLICY_TEXT_MAX);
+    p.textLength = t.length;
+    if (!p.found) p.check = failCheck("too_short", r.status, `only ${t.length} characters of text`);
+  }
+  return p;
 }
 
 export async function fetchStoreInfo(base: string, f: Fetcher): Promise<StoreInfo> {
@@ -85,9 +107,10 @@ export async function fetchStoreInfo(base: string, f: Fetcher): Promise<StoreInf
   };
   try {
     const home = await f.get(base, { maxBytes: 1_200_000 });
+    if (home.status) info.base = new URL(home.url).origin; // follow www/https redirects
     if (isOk(home)) {
       info.reachable = true;
-      info.isShopify = /cdn\.shopify\.com|Shopify\.shop\s*=|shopify-section/i.test(home.text);
+      info.isShopify = home.shopify || /shopify-section/i.test(home.text);
       info.currency = currencyFromHtml(home.text);
       const lds = extractJsonLd(home.text);
       info.homeJsonLdTypes = [...new Set(lds.flatMap((o) => [o["@type"]].flat().map(String)))].slice(0, 10);
@@ -99,16 +122,7 @@ export async function fetchStoreInfo(base: string, f: Fetcher): Promise<StoreInf
     }
     if (!info.isShopify && info.reachable) info.warnings.push("not_shopify");
 
-    for (const key of ["shipping", "refund"] as const) {
-      const r = await f.get(info[key].url, { maxBytes: 600_000 });
-      info[key].status = r.status;
-      if (isOk(r)) {
-        const t = policyText(r.text);
-        info[key].found = t.length > 80;
-        info[key].text = t.slice(0, POLICY_TEXT_MAX);
-        info[key].textLength = t.length;
-      }
-    }
+    for (const key of ["shipping", "refund"] as const) info[key] = await fetchPolicy(info.base, key, f);
     info.deliveryDays = info.shipping.found ? extractDeliveryDays(info.shipping.text) : null;
     info.returnWindowDays = info.refund.found ? extractReturnWindow(info.refund.text) : null;
     if (!info.shipping.found) info.warnings.push("no_shipping_policy");

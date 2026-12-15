@@ -55,7 +55,7 @@ Saving a secret applies it at once; no redeploy is needed. Secrets are never sho
 
 ## 3. Check it works
 1. Open `https://dropship.<your-subdomain>.workers.dev`, enter the access code. The bottom card should show "Günlük kullanım: 0/40". If it says "limitler kapalı" instead, see Troubleshooting.
-2. Open `https://dropship.<your-subdomain>.workers.dev/api/probe` (hidden page). The code is filled in automatically → **Run probe** → one card per store. Each store uses 1 daily unit (12 per run).
+2. Open `https://dropship.<your-subdomain>.workers.dev/api/probe` (hidden page). The code is filled in automatically → **Run probe** → one card per store. Each store uses 1 daily unit (20 per run with the default list; the default per-IP limit of 40 allows 2 runs a day).
 3. Tests: GitHub app → repo → **Actions** → the latest "tests" run should be green.
 
 Every later `git push` to the production branch rebuilds and deploys automatically.

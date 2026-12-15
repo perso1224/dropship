@@ -12,6 +12,6 @@ export async function ingestPages(request: Request, env: Env): Promise<Response>
   const t = await requireTicket(body.ticket, env);
   if (t instanceof Response) return t;
   const urls = body.urls.filter((u): u is string => typeof u === "string").slice(0, PAGES_PER_CALL);
-  const res = await ingestProductPages(t.s, urls, new Fetcher({ maxRequests: PAGES_PER_CALL + 3 }));
+  const res = await ingestProductPages(t.s, urls, new Fetcher({ maxRequests: PAGES_PER_CALL * 2 }));
   return json({ ok: true, ...res });
 }

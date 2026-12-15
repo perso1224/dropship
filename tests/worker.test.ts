@@ -40,7 +40,7 @@ describe("worker routing", () => {
   it("serves the probe page without the code (no data in it)", async () => {
     const r = await call("/api/probe/");
     expect(r.status).toBe(200);
-    expect(await r.text()).toContain("Ingestion probe");
+    expect(await r.text()).toContain("probe_title");
   });
 
   it("returns 404 and 405 for unknown routes and methods", async () => {

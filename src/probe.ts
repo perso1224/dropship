@@ -1,85 +1,100 @@
 /**
- * Ingestion probe: which data routes work on a public store?
- * One store per invocation (max 6 subrequests) so the free-plan subrequest cap is never hit.
+ * Ingestion probe: which data routes work on a public store, and why the others fail?
+ * It runs the REAL ingestion code (ingestCatalog -> fallback -> ingestProductPages), so the
+ * "route" field shows what a report would actually use for this store.
+ * One store per invocation; at most PROBE_BUDGET requests (redirect hops included).
  */
-import { Fetcher, isOk, BudgetExhausted } from "./lib/fetcher";
-import { findLdProduct, sitemapLocs } from "./lib/html";
+import { Fetcher, BudgetExhausted } from "./lib/fetcher";
+import { NOT_TRIED, failCheck, okCheck, type Check } from "./lib/reasons";
 import { normaliseStoreUrl } from "./lib/urlguard";
+import { findProductUrls, ingestCatalog, ingestProductPages } from "./ingest/catalog";
+import { fetchPolicy } from "./ingest/storeinfo";
 
-/** Public stores used only by the probe. Never saved as fixtures. */
-export const SAMPLE_STORES = [
-  "allbirds.com",
-  "gymshark.com",
-  "colourpop.com",
-  "bombas.com",
-  "brooklinen.com",
-  "ruggable.com",
-  "deathwishcoffee.com",
-  "chubbiesshorts.com",
-  "fashionnova.com",
-  "kyliecosmetics.com",
-  "tentree.com",
-  "puravidabracelets.com",
-];
+export const PROBE_BUDGET = 16;
+
+/**
+ * Public stores used only by the probe (never saved as fixtures).
+ * The small/independent group is a list of likely Shopify stores that has NOT been verified
+ * from the development environment; the probe itself shows "not Shopify" if one is wrong.
+ */
+export const SAMPLE_STORE_GROUPS: Record<string, string[]> = {
+  "Large brands": [
+    "allbirds.com", "gymshark.com", "colourpop.com", "bombas.com", "brooklinen.com", "ruggable.com",
+    "deathwishcoffee.com", "chubbiesshorts.com", "fashionnova.com", "kyliecosmetics.com", "tentree.com",
+    "puravidabracelets.com",
+  ],
+  "Small / independent (unverified)": [
+    "beardbrand.com", "tattly.com", "ugmonk.com", "studioneat.com", "baronfig.com", "brightland.co",
+    "nomadgoods.com", "hiutdenim.co.uk",
+  ],
+};
+
+export const SAMPLE_STORES = Object.values(SAMPLE_STORE_GROUPS).flat();
 
 export interface ProbeResult {
   store: string;
-  productsJson: { status: number; count: number | null; note?: string };
-  sitemap: { status: number; productSitemap: boolean; productUrls: number };
-  jsonLdProduct: boolean | null;
-  shippingPolicy: number;
-  refundPolicy: number;
+  /** Origin after redirects (e.g. https://www.example.com). */
+  finalBase: string;
+  shopify: boolean | null;
+  /** What a report would use: products.json, sitemap + JSON-LD, or nothing (CSV needed). */
+  route: "products_json" | "jsonld" | "none";
+  productsJson: Check & { count: number | null };
+  sitemap: Check & { productUrls: number };
+  jsonLd: Check;
+  shipping: Check;
+  refund: Check;
   requests: number;
   ms: number;
   error?: string;
 }
 
-export async function probeStore(store: string, fetcher = new Fetcher({ maxRequests: 8 })): Promise<ProbeResult> {
+export async function probeStore(store: string, f = new Fetcher({ maxRequests: PROBE_BUDGET })): Promise<ProbeResult> {
   const t0 = Date.now();
   const base = normaliseStoreUrl(store);
   const res: ProbeResult = {
-    store: base,
-    productsJson: { status: 0, count: null },
-    sitemap: { status: 0, productSitemap: false, productUrls: 0 },
-    jsonLdProduct: null,
-    shippingPolicy: 0,
-    refundPolicy: 0,
-    requests: 0,
-    ms: 0,
+    store: base, finalBase: base, shopify: null, route: "none",
+    productsJson: { ...NOT_TRIED, count: null }, sitemap: { ...NOT_TRIED, productUrls: 0 },
+    jsonLd: NOT_TRIED, shipping: NOT_TRIED, refund: NOT_TRIED, requests: 0, ms: 0,
   };
   try {
-    const pj = await fetcher.get(`${base}/products.json?limit=5`, { maxBytes: 400_000, accept: "application/json" });
-    res.productsJson.status = pj.status;
-    if (pj.error) res.productsJson.note = pj.error;
-    if (isOk(pj)) {
-      try {
-        const data = JSON.parse(pj.text) as { products?: unknown[] };
-        res.productsJson.count = Array.isArray(data.products) ? data.products.length : null;
-      } catch {
-        res.productsJson.note = pj.contentType.includes("html") ? "HTML instead of JSON (bot wall?)" : "invalid JSON";
-      }
+    // 1) The real catalog step: products.json, falling back to the sitemap.
+    const cat = await ingestCatalog(base, f);
+    res.finalBase = cat.base;
+    res.shopify = cat.shopify;
+    const pj = cat.attempts.find((a) => a.route === "products_json");
+    if (pj) res.productsJson = { ok: pj.ok, code: pj.code, status: pj.status, detail: pj.detail, count: pj.ok ? cat.totalFound : null };
+    if (cat.warnings.includes("request_budget")) res.error = "request budget used up during catalog step";
+
+    // 2) Sitemap: from the fallback attempt, or checked separately when products.json worked.
+    const smAttempt = cat.attempts.find((a) => a.route === "sitemap");
+    if (smAttempt) {
+      res.sitemap = { ok: smAttempt.ok, code: smAttempt.code, status: smAttempt.status, detail: smAttempt.detail, productUrls: cat.route === "jsonld" ? cat.totalFound : 0 };
+    } else if (cat.route === "products_json") {
+      const sm = await findProductUrls(cat.base, f);
+      res.sitemap = { ...sm.check, productUrls: sm.urls.length };
     }
 
-    const sm = await fetcher.get(`${base}/sitemap.xml`, { maxBytes: 300_000 });
-    res.sitemap.status = sm.status;
-    const prodSm = sitemapLocs(sm.text).find((u) => u.includes("sitemap_products"));
-    let productUrls: string[] = [];
-    if (prodSm) {
-      res.sitemap.productSitemap = true;
-      const ps = await fetcher.get(prodSm, { maxBytes: 1_000_000 });
-      productUrls = sitemapLocs(ps.text).filter((u) => u.includes("/products/"));
-      res.sitemap.productUrls = productUrls.length;
+    // 3) JSON-LD on a product page: route 1 already read one; route 2 reads the first pending page.
+    if (cat.route === "products_json") {
+      res.jsonLd = cat.jsonLdCheck;
+      res.route = "products_json";
+    } else if (cat.route === "jsonld" && cat.pendingUrls[0]) {
+      const pages = await ingestProductPages(cat.base, cat.pendingUrls.slice(0, 1), f);
+      const failed = pages.failed[0];
+      res.jsonLd = pages.products.length ? okCheck(200, "Product found") : failCheck(failed?.code ?? "no_jsonld", 0, failed?.reason ?? "");
+      res.route = pages.products.length ? "jsonld" : "none";
     }
-    if (productUrls[0]) {
-      const page = await fetcher.get(productUrls[0], { maxBytes: 1_500_000 });
-      res.jsonLdProduct = isOk(page) ? findLdProduct(page.text) !== null : null;
-    }
-    res.shippingPolicy = (await fetcher.get(`${base}/policies/shipping-policy`, { maxBytes: 200_000 })).status;
-    res.refundPolicy = (await fetcher.get(`${base}/policies/refund-policy`, { maxBytes: 200_000 })).status;
+
+    // 4) Policies.
+    for (const key of ["shipping", "refund"] as const) res[key] = (await fetchPolicy(cat.base, key, f)).check;
+    if (res.shopify === false && !res.productsJson.ok) res.productsJson = { ...res.productsJson, code: "not_shopify", detail: `${res.productsJson.detail}; no Shopify markers in any response`.replace(/^; /, "") };
   } catch (e) {
-    res.error = e instanceof BudgetExhausted ? e.message : `unexpected: ${(e as Error).message}`;
+    if (e instanceof BudgetExhausted) {
+      res.error = e.message;
+      for (const k of ["jsonLd", "shipping", "refund"] as const) if (res[k].code === "not_tried") res[k] = failCheck("budget", 0, e.message);
+    } else res.error = `unexpected: ${(e as Error).message}`;
   }
-  res.requests = fetcher.requestsMade;
+  res.requests = f.requestsMade;
   res.ms = Date.now() - t0;
   return res;
 }

@@ -12,5 +12,5 @@ export async function storeInfo(request: Request, env: Env): Promise<Response> {
   const t = await requireTicket(body.ticket, env);
   if (t instanceof Response) return t;
   if (t.s === "csv") return apiError("bad_request", "no store URL for CSV reports", 400);
-  return json({ ok: true, info: await fetchStoreInfo(t.s, new Fetcher({ maxRequests: 6 })) });
+  return json({ ok: true, info: await fetchStoreInfo(t.s, new Fetcher({ maxRequests: 8 })) });
 }

@@ -18,7 +18,7 @@ export async function ingestCsvRoute(request: Request, env: Env): Promise<Respon
   const ticket = await signTicket({ s: "csv", exp: Math.floor(Date.now() / 1000) + TICKET_TTL_S }, env.ACCESS_CODE!);
   return json({
     ok: true, base: null, ticket,
-    catalog: { route: "csv", products, totalFound, currency, currencySource: currency ? "user" : null, jsonLdSample: null, pendingUrls: [], attempts: [], warnings: currency ? [] : ["currency_unknown"] },
+    catalog: { route: "csv", base: null, shopify: null, products, totalFound, currency, currencySource: currency ? "user" : null, jsonLdSample: null, pendingUrls: [], attempts: [], jsonLdCheck: null, warnings: currency ? [] : ["currency_unknown"] },
     usage: { usedIp: st.usedIp, limits: st.limits },
   });
 }

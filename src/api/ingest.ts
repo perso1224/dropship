@@ -23,7 +23,8 @@ export async function ingestUrl(request: Request, env: Env): Promise<Response> {
   const st = await useUnits(request, env, 1);
   if (st instanceof Response) return st;
 
-  const catalog = await ingestCatalog(base, new Fetcher({ maxRequests: 8 }));
-  const ticket = await signTicket({ s: base, exp: Math.floor(Date.now() / 1000) + TICKET_TTL_S }, env.ACCESS_CODE!);
-  return json({ ok: true, base, ticket, catalog, usage: { usedIp: st.usedIp, limits: st.limits } });
+  const catalog = await ingestCatalog(base, new Fetcher({ maxRequests: 12 }));
+  // Follow-up calls go straight to the store's canonical origin (after www/https redirects).
+  const ticket = await signTicket({ s: catalog.base, exp: Math.floor(Date.now() / 1000) + TICKET_TTL_S }, env.ACCESS_CODE!);
+  return json({ ok: true, base: catalog.base, ticket, catalog, usage: { usedIp: st.usedIp, limits: st.limits } });
 }

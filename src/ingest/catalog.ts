@@ -1,11 +1,13 @@
 /**
  * Catalog ingestion from a store URL.
  * Route 1: /products.json (up to 2 pages of 50) + one product page for currency and a JSON-LD sample.
- * Route 2: sitemap -> product sitemap -> product pages with JSON-LD. Product pages are fetched in
- *          small chunks by separate calls (`ingestProductPages`) to stay inside free-plan limits.
+ * Route 2 (fallback when route 1 fails): sitemap -> product sitemap -> product pages with JSON-LD.
+ *          Product pages are fetched in small chunks by separate calls (`ingestProductPages`).
+ * Every attempt records a reason code (see lib/reasons.ts) so failures can be explained.
  */
-import { Fetcher, isOk, BudgetExhausted, type FetchResult } from "../lib/fetcher";
+import { Fetcher, isOk, BudgetExhausted } from "../lib/fetcher";
 import { findLdProduct, sitemapLocs } from "../lib/html";
+import { classify, classifyJson, failCheck, okCheck, NOT_TRIED, type Check } from "../lib/reasons";
 import { fromJsonLd, fromProductsJson, selectProducts, type Product } from "./product";
 
 export const MAX_PRODUCTS = 15;
@@ -22,11 +24,18 @@ export interface JsonLdSample {
 export interface Attempt {
   route: "products_json" | "sitemap";
   ok: boolean;
+  /** Reason code for the UI (i18n key `reason_<code>`). */
+  code: Check["code"];
+  status: number;
   detail: string;
 }
 
 export interface CatalogResult {
   route: "products_json" | "jsonld" | "none";
+  /** Store origin after redirects (e.g. https://www.example.com). */
+  base: string;
+  /** true/false when a response told us, null when nothing answered. */
+  shopify: boolean | null;
   products: Product[];
   totalFound: number;
   currency: string | null;
@@ -35,16 +44,12 @@ export interface CatalogResult {
   /** Product page URLs still to fetch (route 2), in chunks via ingestProductPages. */
   pendingUrls: string[];
   attempts: Attempt[];
+  /** Result of reading JSON-LD from the sample product page (route 1). */
+  jsonLdCheck: Check;
   warnings: string[];
 }
 
-function describe(r: FetchResult): string {
-  if (r.error) return r.error;
-  if (r.status === 401 || r.status === 403 || r.status === 430) return `blocked (HTTP ${r.status})`;
-  if (r.status === 429) return "rate limited (HTTP 429)";
-  if (r.status === 404) return "not found (HTTP 404)";
-  return `HTTP ${r.status}`;
-}
+const attempt = (route: Attempt["route"], c: Check, detail = c.detail): Attempt => ({ route, ok: c.ok, code: c.code, status: c.status, detail });
 
 /** Currency hints in a Shopify page (HTML). */
 export function currencyFromHtml(html: string): string | null {
@@ -68,85 +73,6 @@ export function spread<T>(xs: T[], k: number): T[] {
   return Array.from({ length: k }, (_, i) => xs[Math.floor((i * xs.length) / k)]!);
 }
 
-export async function ingestCatalog(base: string, f: Fetcher): Promise<CatalogResult> {
-  const res: CatalogResult = {
-    route: "none", products: [], totalFound: 0, currency: null, currencySource: null,
-    jsonLdSample: null, pendingUrls: [], attempts: [], warnings: [],
-  };
-  try {
-    // Route 1: products.json
-    const raw: Record<string, unknown>[] = [];
-    for (let page = 1; page <= 2; page++) {
-      const r = await f.get(`${base}/products.json?limit=50&page=${page}`, { accept: "application/json", maxBytes: 1_500_000 });
-      if (!isOk(r)) {
-        if (page === 1) res.attempts.push({ route: "products_json", ok: false, detail: describe(r) });
-        break;
-      }
-      let items: unknown;
-      try {
-        items = (JSON.parse(r.text) as { products?: unknown }).products;
-      } catch {
-        if (page === 1) {
-          res.attempts.push({ route: "products_json", ok: false, detail: r.truncated ? "response too large" : r.contentType.includes("html") ? "HTML instead of JSON (bot protection?)" : "invalid JSON" });
-        }
-        break;
-      }
-      if (!Array.isArray(items)) break;
-      raw.push(...(items as Record<string, unknown>[]));
-      if (items.length < 50) break;
-    }
-    if (raw.length) {
-      const all = raw.map((p) => fromProductsJson(p, base));
-      res.attempts.push({ route: "products_json", ok: true, detail: `${all.length} products` });
-      res.route = "products_json";
-      res.totalFound = all.length;
-      res.products = selectProducts(all, MAX_PRODUCTS);
-      if (raw.length >= 100) res.warnings.push("catalog_sampled");
-      // One product page: currency + JSON-LD sample for the readiness score.
-      const sampleUrl = res.products.find((p) => p.url)?.url;
-      if (sampleUrl) {
-        const page = await f.get(sampleUrl, { maxBytes: 1_200_000 });
-        if (isOk(page)) {
-          res.jsonLdSample = jsonLdSampleOf(sampleUrl, page.text);
-          const ld = findLdProduct(page.text);
-          const ldCur = ld ? fromJsonLd(ld, sampleUrl).currency : null;
-          res.currency = ldCur ?? currencyFromHtml(page.text);
-          res.currencySource = ldCur ? "jsonld" : res.currency ? "page" : null;
-        }
-      }
-      if (!res.currency) res.warnings.push("currency_unknown");
-      for (const p of res.products) p.currency = res.currency;
-      return res;
-    }
-
-    // Route 2: sitemap + JSON-LD
-    const sm = await f.get(`${base}/sitemap.xml`, { maxBytes: 500_000 });
-    const prodSm = isOk(sm) ? sitemapLocs(sm.text).filter((u) => /sitemap_products|product/i.test(u)) : [];
-    let urls: string[] = [];
-    for (const u of prodSm.slice(0, 2)) {
-      const r = await f.get(u, { maxBytes: 1_500_000 });
-      if (isOk(r)) urls.push(...sitemapLocs(r.text).filter((x) => x.includes("/products/")));
-    }
-    urls = [...new Set(urls)].filter((u) => sameHost(u, base));
-    if (!urls.length) {
-      res.attempts.push({ route: "sitemap", ok: false, detail: isOk(sm) ? "no product URLs in sitemap" : describe(sm) });
-      res.warnings.push("no_catalog");
-      return res;
-    }
-    res.attempts.push({ route: "sitemap", ok: true, detail: `${urls.length} product URLs` });
-    res.route = "jsonld";
-    res.totalFound = urls.length;
-    res.pendingUrls = spread(urls, MAX_PRODUCTS);
-    return res;
-  } catch (e) {
-    if (e instanceof BudgetExhausted) {
-      res.warnings.push("request_budget");
-      return res;
-    }
-    throw e;
-  }
-}
-
 export function sameHost(url: string, base: string): boolean {
   try {
     const a = new URL(url).hostname.replace(/^www\./, "");
@@ -157,9 +83,124 @@ export function sameHost(url: string, base: string): boolean {
   }
 }
 
+const originOf = (url: string) => new URL(url).origin;
+
+export interface SitemapResult {
+  check: Check;
+  urls: string[];
+  shopify: boolean | null;
+}
+
+/** sitemap.xml -> product sitemap(s) -> product URLs of this store. Up to 3 requests. */
+export async function findProductUrls(base: string, f: Fetcher): Promise<SitemapResult> {
+  const sm = await f.get(`${base}/sitemap.xml`, { maxBytes: 500_000 });
+  const c = classify(sm);
+  if (!c.ok) return { check: c, urls: [], shopify: sm.status ? sm.shopify : null };
+  const prodSm = sitemapLocs(sm.text).filter((u) => /sitemap_products|product/i.test(u) && /\.xml/i.test(u));
+  if (!prodSm.length) {
+    // Some sites list product URLs directly in sitemap.xml.
+    const direct = sitemapLocs(sm.text).filter((x) => x.includes("/products/") && sameHost(x, base));
+    if (direct.length) return { check: okCheck(sm.status, `${direct.length} product URLs`), urls: direct, shopify: sm.shopify };
+    return { check: failCheck("no_product_sitemap", sm.status, "sitemap has no product sitemap"), urls: [], shopify: sm.shopify };
+  }
+  let urls: string[] = [];
+  let last: Check = c;
+  for (const u of prodSm.slice(0, 2)) {
+    const r = await f.get(u, { maxBytes: 1_500_000 });
+    last = classify(r);
+    if (last.ok) urls.push(...sitemapLocs(r.text).filter((x) => x.includes("/products/")));
+  }
+  urls = [...new Set(urls)].filter((u) => sameHost(u, base));
+  if (!urls.length) {
+    return { check: last.ok ? failCheck("no_product_urls", last.status, "product sitemap is empty") : last, urls: [], shopify: sm.shopify };
+  }
+  return { check: okCheck(sm.status, `${urls.length} product URLs`), urls, shopify: sm.shopify };
+}
+
+export async function ingestCatalog(inputBase: string, f: Fetcher): Promise<CatalogResult> {
+  const res: CatalogResult = {
+    route: "none", base: inputBase, shopify: null, products: [], totalFound: 0, currency: null, currencySource: null,
+    jsonLdSample: null, pendingUrls: [], attempts: [], jsonLdCheck: NOT_TRIED, warnings: [],
+  };
+  const seen = (shopify: boolean, status: number) => {
+    if (status) res.shopify = (res.shopify ?? false) || shopify;
+  };
+  try {
+    // Route 1: products.json
+    const raw: Record<string, unknown>[] = [];
+    let pjCheck: Check = NOT_TRIED;
+    for (let page = 1; page <= 2; page++) {
+      const r = await f.get(`${res.base}/products.json?limit=50&page=${page}`, { accept: "application/json", maxBytes: 1_500_000 });
+      if (page === 1) {
+        seen(r.shopify, r.status);
+        if (r.status) res.base = originOf(r.url); // follow www/https redirects for every later request
+      }
+      const c = classifyJson(r);
+      if (page === 1) pjCheck = c;
+      if (!c.ok) break;
+      const items = (JSON.parse(r.text) as { products?: unknown }).products;
+      if (!Array.isArray(items)) {
+        if (page === 1) pjCheck = failCheck("not_json", r.status, "JSON without a products list");
+        break;
+      }
+      raw.push(...(items as Record<string, unknown>[]));
+      if (items.length < 50) break;
+    }
+    if (pjCheck.ok && raw.length === 0) pjCheck = failCheck("no_product_urls", pjCheck.status, "products.json is empty");
+
+    if (raw.length) {
+      const all = raw.map((p) => fromProductsJson(p, res.base));
+      res.attempts.push(attempt("products_json", pjCheck, `${all.length} products`));
+      res.route = "products_json";
+      res.shopify = true;
+      res.totalFound = all.length;
+      res.products = selectProducts(all, MAX_PRODUCTS);
+      if (raw.length >= 100) res.warnings.push("catalog_sampled");
+      // One product page: currency + JSON-LD sample for the readiness score.
+      const sampleUrl = res.products.find((p) => p.url)?.url;
+      if (sampleUrl) {
+        const page = await f.get(sampleUrl, { maxBytes: 1_200_000 });
+        const c = classify(page);
+        if (c.ok) {
+          res.jsonLdSample = jsonLdSampleOf(sampleUrl, page.text);
+          res.jsonLdCheck = res.jsonLdSample.found ? c : failCheck("no_jsonld", page.status, "no JSON-LD Product on the page");
+          const ld = findLdProduct(page.text);
+          const ldCur = ld ? fromJsonLd(ld, sampleUrl).currency : null;
+          res.currency = ldCur ?? currencyFromHtml(page.text);
+          res.currencySource = ldCur ? "jsonld" : res.currency ? "page" : null;
+        } else res.jsonLdCheck = c;
+      }
+      if (!res.currency) res.warnings.push("currency_unknown");
+      for (const p of res.products) p.currency = res.currency;
+      return res;
+    }
+    res.attempts.push(attempt("products_json", pjCheck));
+
+    // Route 2: sitemap + JSON-LD
+    const sm = await findProductUrls(res.base, f);
+    if (sm.shopify !== null) seen(sm.shopify, 1);
+    res.attempts.push(attempt("sitemap", sm.check));
+    if (!sm.urls.length) {
+      res.warnings.push("no_catalog");
+      if (res.shopify === false) res.warnings.push("not_shopify");
+      return res;
+    }
+    res.route = "jsonld";
+    res.totalFound = sm.urls.length;
+    res.pendingUrls = spread(sm.urls, MAX_PRODUCTS);
+    return res;
+  } catch (e) {
+    if (e instanceof BudgetExhausted) {
+      res.warnings.push("request_budget");
+      return res;
+    }
+    throw e;
+  }
+}
+
 export interface PagesResult {
   products: Product[];
-  failed: { url: string; reason: string }[];
+  failed: { url: string; code: Check["code"]; reason: string }[];
   currency: string | null;
   jsonLdSample: JsonLdSample | null;
 }
@@ -169,18 +210,26 @@ export async function ingestProductPages(base: string, urls: string[], f: Fetche
   const out: PagesResult = { products: [], failed: [], currency: null, jsonLdSample: null };
   for (const url of urls.slice(0, PAGES_PER_CALL)) {
     if (!sameHost(url, base) || !url.includes("/products/")) {
-      out.failed.push({ url, reason: "not a product URL of this store" });
+      out.failed.push({ url, code: "url_blocked", reason: "not a product URL of this store" });
       continue;
     }
-    const r = await f.get(url, { maxBytes: 1_200_000 });
+    let r;
+    try {
+      r = await f.get(url, { maxBytes: 1_200_000 });
+    } catch (e) {
+      if (!(e instanceof BudgetExhausted)) throw e;
+      out.failed.push({ url, code: "budget", reason: e.message });
+      continue;
+    }
+    const c = classify(r);
     if (!isOk(r)) {
-      out.failed.push({ url, reason: describe(r) });
+      out.failed.push({ url, code: c.code, reason: c.detail });
       continue;
     }
     out.jsonLdSample ??= jsonLdSampleOf(url, r.text);
     const ld = findLdProduct(r.text);
     if (!ld) {
-      out.failed.push({ url, reason: "no JSON-LD Product on page" });
+      out.failed.push({ url, code: "no_jsonld", reason: "no JSON-LD Product on page" });
       continue;
     }
     const p = fromJsonLd(ld, url);

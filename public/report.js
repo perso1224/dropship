@@ -158,7 +158,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     const attempts = state.catalog?.attempts || [];
     return `<section class="card"><p class="error">${esc(state.error || t("fail_title"))}</p>
       ${state.error ? "" : `<p>${t("fail_hint")}</p>`}
-      ${attempts.length ? `<details><summary>${t("attempts")}</summary><ul>${attempts.map((a) => `<li>${esc(a.route)}: ${esc(a.detail)}</li>`).join("")}</ul></details>` : ""}
+      ${attempts.length ? `<details><summary>${t("attempts")}</summary><ul>${attempts.map((a) => `<li>${esc(a.route === "products_json" ? "/products.json" : "sitemap")}: ${esc(t(`reason_${a.code}`))}${a.status ? ` (HTTP ${a.status})` : ""}</li>`).join("")}</ul></details>` : ""}
     </section>`;
   }
 
