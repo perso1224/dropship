@@ -1,4 +1,4 @@
-// Store Reality Check — phone-first single page. Plain ES module, no build step.
+// Store Potential Check — phone-first single page. Plain ES module, no build step.
 import { mountReport } from "./report.js";
 
 const $ = (id) => document.getElementById(id);

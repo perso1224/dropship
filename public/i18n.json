@@ -1,6 +1,6 @@
 {
   "en": {
-    "app_title": "Store Reality Check",
+    "app_title": "Store Potential Check",
     "tagline": "What is really left after taxes and fees?",
     "code_label": "Access code",
     "code_save": "Continue",
@@ -379,7 +379,7 @@
     "chat_bot": "Assistant"
   },
   "tr": {
-    "app_title": "Mağaza Gerçeklik Testi",
+    "app_title": "Mağaza Potansiyel Testi",
     "tagline": "Vergi ve masraflardan sonra gerçekte ne kalıyor?",
     "code_label": "Erişim kodu",
     "code_save": "Devam",

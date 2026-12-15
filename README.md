@@ -1,4 +1,4 @@
-# Store Reality Check
+# Store Potential Check
 
 A phone-first web app for dropshippers: give it a Shopify store URL (or a product CSV export) and get a
 per-market (US / EU / UK) profit reality check, a listing-risk check and an AI-shopping readiness score.

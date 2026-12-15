@@ -70,7 +70,7 @@ async function fetchJson(url: string, fetchFn: typeof fetch): Promise<unknown> {
   try {
     const res = await fetchFn(url, {
       signal: ctrl.signal,
-      headers: { Accept: "application/json", "User-Agent": "StoreRealityCheck/0.1 (exchange rates, once a day)" },
+      headers: { Accept: "application/json", "User-Agent": "StorePotentialCheck/0.1 (exchange rates, once a day)" },
     });
     if (!res.ok) return null;
     const text = await res.text();

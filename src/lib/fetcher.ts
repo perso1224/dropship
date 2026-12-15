@@ -8,7 +8,7 @@
 import { checkUrl, UrlBlocked } from "./urlguard";
 
 export const USER_AGENT =
-  "StoreRealityCheck/0.2 (margin & listing checker for store owners; reads public pages only)";
+  "StorePotentialCheck/0.2 (margin & listing checker for store owners; reads public pages only)";
 
 export interface FetchResult {
   url: string;

@@ -1,4 +1,4 @@
-# BRIEF — Store Reality Check
+# BRIEF — Store Potential Check
 
 > **Revision 2 (2026-12-14):** the owner has no computer; everything is managed from a phone.
 > The Python/FastAPI plan of revision 1 is dropped. Changes are marked **[R2]**.

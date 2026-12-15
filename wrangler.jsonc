@@ -1,5 +1,5 @@
 {
-  // Store Reality Check — one Worker serving public/ as static assets plus the /api/* routes.
+  // Store Potential Check — one Worker serving public/ as static assets plus the /api/* routes.
   // Deploy: `npx wrangler deploy` (no build command; Wrangler bundles the TypeScript itself).
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "dropship",

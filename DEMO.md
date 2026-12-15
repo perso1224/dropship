@@ -1,4 +1,4 @@
-# DEMO — Store Reality Check (etkinlik günü)
+# DEMO — Store Potential Check (etkinlik günü)
 
 Telefondan sunum için kısa rehber. Adres: `https://dropship.<alt-alan-adın>.workers.dev`
 
