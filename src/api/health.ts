@@ -11,6 +11,6 @@ export async function health(request: Request, env: Env): Promise<Response> {
     llmPrimaryConfigured: Boolean(env.LLM_BASE_URL && env.LLM_API_KEY && env.LLM_MODEL),
     llmFallbackConfigured: Boolean(env.LLM_FALLBACK_BASE_URL && env.LLM_FALLBACK_API_KEY && env.LLM_FALLBACK_MODEL),
     limitsEnabled: usage.enabled,
-    usage: { usedIp: usage.usedIp, usedGlobal: usage.usedGlobal, limits: usage.limits },
+    usage: { usedIp: usage.usedIp, usedGlobal: usage.usedGlobal, limits: usage.limits, storageError: usage.storageError ?? null },
   });
 }

@@ -20,7 +20,12 @@ export async function api(path, opts = {}) {
     return { ok: false, status: 0, data: { error: { code: "network" } } };
   }
   let data = {};
-  try { data = await r.json(); } catch { /* non-JSON */ }
+  const raw = await r.text();
+  try { data = JSON.parse(raw); } catch {
+    // Not our JSON (e.g. a Cloudflare error page such as "exceeded CPU" 1102): keep the real cause.
+    const title = (raw.match(/<title>([^<]*)<\/title>/i) || [])[1] || raw.slice(0, 120);
+    data = { ok: false, error: { code: `http_${r.status}`, message: `HTTP ${r.status}: ${title.trim()}` } };
+  }
   if (r.status === 401) showLogin(t("code_wrong"));
   return { ok: r.ok && data.ok !== false, status: r.status, data };
 }

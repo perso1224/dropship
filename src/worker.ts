@@ -6,7 +6,7 @@ import { checkAccess } from "./lib/access";
 import { apiError } from "./lib/http";
 import type { Env } from "./lib/env";
 import { health } from "./api/health";
-import { probeCheck, probePage } from "./api/probe";
+import { probeCheck, probePage, probeStart } from "./api/probe";
 import { ingestUrl } from "./api/ingest";
 import { ingestPages } from "./api/pages";
 import { ingestCsvRoute } from "./api/csv";
@@ -17,6 +17,7 @@ type Handler = (request: Request, env: Env) => Promise<Response> | Response;
 /** "METHOD /path" -> handler. */
 export const ROUTES: Record<string, Handler> = {
   "GET /api/health": health,
+  "POST /api/probe/start": probeStart,
   "GET /api/probe/check": probeCheck,
   "POST /api/ingest": ingestUrl,
   "POST /api/ingest/pages": ingestPages,
@@ -55,8 +56,10 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   try {
     return await handler(request, env);
   } catch (e) {
-    console.error("api error", key, (e as Error).message);
-    return apiError("internal", "Unexpected error. Try again.", 500);
+    // Show the real cause (error messages carry no secrets) so problems can be diagnosed from the phone.
+    const err = e instanceof Error ? e : new Error(String(e));
+    console.error("api error", key, err.name, err.message);
+    return apiError("internal", `${err.name}: ${err.message}`.slice(0, 300), 500, { route: key });
   }
 }
 

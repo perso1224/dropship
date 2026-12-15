@@ -58,8 +58,8 @@ function card(r){
   '<div class="row"><span>'+esc(t("probe_products_json"))+'</span>'+check(r.productsJson,r.productsJson.count!=null?String(r.productsJson.count):null)+'</div>'+
   '<div class="row"><span>'+esc(t("probe_sitemap"))+'</span>'+check(r.sitemap,r.sitemap.productUrls?String(r.sitemap.productUrls):null)+'</div>'+
   '<div class="row"><span>'+esc(t("probe_jsonld"))+'</span>'+check(r.jsonLd)+'</div>'+
-  '<div class="row"><span>'+esc(t("probe_shipping"))+'</span>'+check(r.shipping)+'</div>'+
-  '<div class="row"><span>'+esc(t("probe_refund"))+'</span>'+check(r.refund)+'</div>'+
+  '<div class="row"><span>'+esc(t("probe_shipping"))+'</span>'+check(r.shipping,r.shipping.source==="home_link"?t("probe_via_home_link"):null)+'</div>'+
+  '<div class="row"><span>'+esc(t("probe_refund"))+'</span>'+check(r.refund,r.refund.source==="home_link"?t("probe_via_home_link"):null)+'</div>'+
   '<div class="row m"><span>'+r.requests+' '+esc(t("probe_requests"))+'</span><span>'+(r.ms/1000).toFixed(1)+' s</span></div>'+
   (r.error?'<div class="n">'+esc(r.error)+'</div>':'')+'</div>';
 }
@@ -80,11 +80,15 @@ async function run(){
     if(line.startsWith("#")){const g=document.createElement("div");g.className="group";g.textContent=line.slice(1).trim();out.appendChild(g);continue;}
     const d=document.createElement("div");d.className="card m";d.textContent=line+" …";out.appendChild(d);list.push(line);slots.push(d);
   }
+  const st=await fetch("/api/probe/start",{method:"POST",headers:{"X-Access-Code":code,"Content-Type":"application/json"},body:JSON.stringify({count:list.length})}).then(r=>r.json()).catch(e=>({ok:false,error:{code:"network",message:e.message}}));
+  if(!st.ok){sum.innerHTML='<span class="n">'+esc(st.error.code+": "+st.error.message)+'</span>';slots.forEach(s=>s.remove());return;}
+  if(st.usage&&st.usage.storageError){const w=document.createElement("div");w.className="card n";w.textContent=t("probe_storage_warning")+": "+st.usage.storageError;out.prepend(w);}
+  const ticket=st.ticket;
   const results=[]; let i=0, stop=false;
   async function worker(){
     while(i<list.length&&!stop){ const k=i++;
       try{
-        const r=await fetch("/api/probe/check?store="+encodeURIComponent(list[k]),{headers:{"X-Access-Code":code}});
+        const r=await fetch("/api/probe/check?store="+encodeURIComponent(list[k])+"&ticket="+encodeURIComponent(ticket),{headers:{"X-Access-Code":code}});
         const j=await r.json();
         if(!j.ok){slots[k].outerHTML='<div class="card"><div class="store">'+esc(list[k])+'</div><div class="n">'+esc(j.error.code+": "+j.error.message)+'</div></div>'; if(r.status===401||r.status===429||r.status===503)stop=true; continue;}
         results.push(j.result); slots[k].outerHTML=card(j.result);

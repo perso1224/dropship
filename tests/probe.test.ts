@@ -40,7 +40,7 @@ const healthyRoutes: Record<string, R> = {
   "/policies/refund-policy": { body: fx("refund-policy.html") },
 };
 
-const fetcher = (impl: typeof fetch) => new Fetcher({ fetchImpl: impl, delayMs: 0, maxRequests: PROBE_BUDGET });
+const fetcher = (impl: typeof fetch) => new Fetcher({ fetchImpl: impl, delayMs: 0, retry429Ms: 0, maxRequests: PROBE_BUDGET });
 
 describe("request budget (regression: 'request budget 8 used')", () => {
   it("a store that redirects every path to www no longer exhausts the budget", async () => {
@@ -143,7 +143,7 @@ describe("catalog fallback (used by real reports)", () => {
     ["HTML 200", { body: "<html></html>" }],
   ])("products.json %s -> sitemap route with pending product pages", async (_n, pj) => {
     const { impl } = store({ ...healthyRoutes, "/products.json?limit=50&page=1": pj as R }, { bareRedirect: true });
-    const r = await ingestCatalog("https://shop.example.com", new Fetcher({ fetchImpl: impl, delayMs: 0, maxRequests: 12 }));
+    const r = await ingestCatalog("https://shop.example.com", new Fetcher({ fetchImpl: impl, delayMs: 0, retry429Ms: 0, maxRequests: 12 }));
     expect(r.route).toBe("jsonld");
     expect(r.base).toBe("https://www.shop.example.com");
     expect(r.pendingUrls).toEqual(["https://www.shop.example.com/products/glow-serum", "https://www.shop.example.com/products/desk-lamp"]);

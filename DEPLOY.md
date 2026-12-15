@@ -55,7 +55,7 @@ Saving a secret applies it at once; no redeploy is needed. Secrets are never sho
 
 ## 3. Check it works
 1. Open `https://dropship.<your-subdomain>.workers.dev`, enter the access code. The bottom card should show "Günlük kullanım: 0/40". If it says "limitler kapalı" instead, see Troubleshooting.
-2. Open `https://dropship.<your-subdomain>.workers.dev/api/probe` (hidden page). The code is filled in automatically → **Run probe** → one card per store. Each store uses 1 daily unit (20 per run with the default list; the default per-IP limit of 40 allows 2 runs a day).
+2. Open `https://dropship.<your-subdomain>.workers.dev/api/probe` (hidden page). The code is filled in automatically → **Run probe** → one card per store. A run uses 1 daily unit per store, taken once when the run starts (20 for the default list; the default per-IP limit of 40 allows 2 runs a day).
 3. Tests: GitHub app → repo → **Actions** → the latest "tests" run should be green.
 
 Every later `git push` to the production branch rebuilds and deploys automatically.
@@ -68,5 +68,6 @@ Build logs: Worker → **Deployments** (or **Builds**) → the build → **View 
 | Build fails while creating KV | Create it by hand: **Storage & Databases → KV → Create namespace** `dropship-usage`, copy its **ID**, then on GitHub edit `wrangler.jsonc` and add `"id": "<ID>"` under `"binding": "USAGE_KV"`. The commit redeploys. |
 | "Erişim kodu ayarlanmadı" | `ACCESS_CODE` is missing or shorter than 8 characters (step 2). |
 | "Günlük limitler kapalı" | The KV binding is missing. Check Worker → **Settings → Bindings** for `USAGE_KV`. If it is missing, use the "Build fails while creating KV" fix. |
+| "Kullanım sayacı sorunu" / storage error | KV refused a write (too many writes at once, or the free daily write quota is used up). The request still runs; counts may be low for that day. If it repeats every day, tell Claude. |
 | Daily limit reached while testing | Raise `LIMIT_PER_IP_PER_DAY` (Text variable). Counters also reset at 00:00 UTC (03:00 Turkey time). |
 | Need to lock everyone out | Change `ACCESS_CODE`. Everyone must enter the new code. |

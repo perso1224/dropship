@@ -111,7 +111,11 @@
     "probe_requests": "requests",
     "probe_redirects_to": "redirects to",
     "probe_units_note": "Each store uses 1 daily unit.",
-    "probe_summary": "Summary"
+    "probe_summary": "Summary",
+    "probe_via_home_link": "found via home page link",
+    "policy_via_link": "found through a link on the home page",
+    "err_internal": "Server error",
+    "probe_storage_warning": "Usage counter problem"
   },
   "tr": {
     "app_title": "Mağaza Gerçeklik Testi",
@@ -225,6 +229,10 @@
     "probe_requests": "istek",
     "probe_redirects_to": "yönlendiriyor:",
     "probe_units_note": "Her mağaza 1 günlük kullanım harcar.",
-    "probe_summary": "Özet"
+    "probe_summary": "Özet",
+    "probe_via_home_link": "ana sayfa bağlantısıyla bulundu",
+    "policy_via_link": "ana sayfadaki bir bağlantıdan bulundu",
+    "err_internal": "Sunucu hatası",
+    "probe_storage_warning": "Kullanım sayacı sorunu"
   }
 }

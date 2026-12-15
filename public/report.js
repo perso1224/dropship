@@ -42,9 +42,13 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     draw();
   }
 
-  function errorText(code) {
+  /** Translated message for known codes; otherwise the generic text plus the real cause. */
+  function errorText(err) {
+    const code = typeof err === "string" ? err : err?.code;
     const k = `err_${code}`;
-    return t(k) !== k ? t(k) : t("err_generic");
+    const msg = typeof err === "object" && err?.message ? ` (${err.message})` : code ? ` (${code})` : "";
+    if (t(k) !== k) return code === "internal" || code?.startsWith?.("http_") ? t(k) + msg : t(k);
+    return t("err_generic") + msg;
   }
 
   async function runUrl(url) {
@@ -54,7 +58,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     const r = await api("/api/ingest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
     if (!r.ok) {
       step("catalog", "fail");
-      state.error = errorText(r.data?.error?.code);
+      state.error = errorText(r.data?.error);
       setBusy(false); draw(); refreshHealth(); return;
     }
     const { ticket, catalog } = r.data;
@@ -104,7 +108,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     const parsed = shopifyCsvToRaw(await file.text());
     if (parsed.error) { step("csv", "fail"); state.error = errorText(parsed.error); setBusy(false); draw(); return; }
     const r = await api("/api/ingest/csv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ products: parsed.products.slice(0, 400), currency }) });
-    if (!r.ok) { step("csv", "fail"); state.error = errorText(r.data?.error?.code); setBusy(false); draw(); return; }
+    if (!r.ok) { step("csv", "fail"); state.error = errorText(r.data?.error); setBusy(false); draw(); return; }
     state.catalog = r.data.catalog;
     step("csv", "done");
     setBusy(false); draw(); refreshHealth();
@@ -124,7 +128,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     const c = state.catalog, i = state.info;
     const warns = [...(c.warnings || []), ...(i?.warnings || [])].filter((w) => t(`warn_${w}`) !== `warn_${w}`);
     const curHint = state.currencySource === "user" ? t("currency_hint_user") : t("currency_hint_guess");
-    const pol = (p) => (p ? (p.found ? `✔ ${t("found")}` : `✖ ${t("missing")}`) : "–");
+    const pol = (p) => (p ? (p.found ? `✔ ${t("found")}${p.source === "home_link" ? ` <span class="muted">(${t("policy_via_link")})</span>` : ""}` : `✖ ${t("missing")}`) : "–");
     return `<section class="card">
       ${i?.storeName ? `<h2>${esc(i.storeName)}</h2>` : ""}
       <p><strong>${t("route")}:</strong> ${esc(t(`route_${c.route}`))}</p>

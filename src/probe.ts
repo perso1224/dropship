@@ -4,7 +4,7 @@
  * "route" field shows what a report would actually use for this store.
  * One store per invocation; at most PROBE_BUDGET requests (redirect hops included).
  */
-import { Fetcher, BudgetExhausted } from "./lib/fetcher";
+import { Fetcher, BudgetExhausted, isOk } from "./lib/fetcher";
 import { NOT_TRIED, failCheck, okCheck, type Check } from "./lib/reasons";
 import { normaliseStoreUrl } from "./lib/urlguard";
 import { findProductUrls, ingestCatalog, ingestProductPages } from "./ingest/catalog";
@@ -31,6 +31,14 @@ export const SAMPLE_STORE_GROUPS: Record<string, string[]> = {
 
 export const SAMPLE_STORES = Object.values(SAMPLE_STORE_GROUPS).flat();
 
+export interface PolicyCheck extends Check {
+  /** "standard" = /policies/…, "home_link" = found through a home-page link. */
+  source?: "standard" | "home_link" | null;
+  url?: string;
+  /** Outcome of the standard URL when a home-page link was used. */
+  standard?: Check | null;
+}
+
 export interface ProbeResult {
   store: string;
   /** Origin after redirects (e.g. https://www.example.com). */
@@ -41,8 +49,8 @@ export interface ProbeResult {
   productsJson: Check & { count: number | null };
   sitemap: Check & { productUrls: number };
   jsonLd: Check;
-  shipping: Check;
-  refund: Check;
+  shipping: PolicyCheck;
+  refund: PolicyCheck;
   requests: number;
   ms: number;
   error?: string;
@@ -86,7 +94,13 @@ export async function probeStore(store: string, f = new Fetcher({ maxRequests: P
     }
 
     // 4) Policies.
-    for (const key of ["shipping", "refund"] as const) res[key] = (await fetchPolicy(cat.base, key, f)).check;
+    // The home page is fetched only if a standard policy URL fails (footer-link fallback), and only once.
+    let home: Promise<string | null> | null = null;
+    const getHome = () => (home ??= f.get(cat.base, { maxBytes: 1_200_000 }).then((r) => (isOk(r) ? r.text : null)));
+    for (const key of ["shipping", "refund"] as const) {
+      const pol = await fetchPolicy(cat.base, key, f, getHome);
+      res[key] = { ...pol.check, source: pol.source, url: pol.url, standard: pol.standardCheck ?? null };
+    }
     if (res.shopify === false && !res.productsJson.ok) res.productsJson = { ...res.productsJson, code: "not_shopify", detail: `${res.productsJson.detail}; no Shopify markers in any response`.replace(/^; /, "") };
   } catch (e) {
     if (e instanceof BudgetExhausted) {

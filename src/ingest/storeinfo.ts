@@ -3,7 +3,7 @@
  * Used later for the readiness score and stated delivery times. Text is untrusted data.
  */
 import { Fetcher, isOk, BudgetExhausted } from "../lib/fetcher";
-import { extractJsonLd, ldHasType, policyText, htmlToText } from "../lib/html";
+import { extractJsonLd, ldHasType, policyText, htmlToText, decodeEntities } from "../lib/html";
 import { currencyFromHtml } from "./catalog";
 import { classify, failCheck, NOT_TRIED, type Check } from "../lib/reasons";
 
@@ -15,6 +15,10 @@ export interface PolicyInfo {
   status: number;
   /** Why it was (not) found; code "ok" when found. */
   check: Check;
+  /** Where the text came from: the standard Shopify policy URL or a link found on the home page. */
+  source: "standard" | "home_link" | null;
+  /** Result of the standard URL when the home-page link was used instead. */
+  standardCheck?: Check;
   /** Plain text, truncated. */
   text: string;
   textLength: number;
@@ -76,26 +80,101 @@ function snippet(text: string, start: number, len: number): string {
 }
 
 function emptyPolicy(url: string): PolicyInfo {
-  return { found: false, url, status: 0, check: NOT_TRIED, text: "", textLength: 0 };
+  return { found: false, url, status: 0, check: NOT_TRIED, source: null, text: "", textLength: 0 };
 }
 
 export const POLICY_PATHS = { shipping: "/policies/shipping-policy", refund: "/policies/refund-policy" } as const;
 const MIN_POLICY_CHARS = 80;
 
-/** Fetch one Shopify policy page and read its text. One request (redirects aside). */
-export async function fetchPolicy(base: string, key: keyof typeof POLICY_PATHS, f: Fetcher): Promise<PolicyInfo> {
-  const p = emptyPolicy(`${base}${POLICY_PATHS[key]}`);
-  const r = await f.get(p.url, { maxBytes: 600_000 });
-  p.status = r.status;
-  p.check = classify(r);
-  if (p.check.ok) {
+const POLICY_WORDS: Record<keyof typeof POLICY_PATHS, { href: RegExp; text: RegExp }> = {
+  shipping: {
+    href: /shipping|delivery|versand|envio|envios|livraison|spedizion|verzending|kargo|teslimat/i,
+    text: /shipping|delivery|versand|lieferung|env[ií]o|livraison|spedizion|verzending|kargo|teslimat/i,
+  },
+  refund: {
+    href: /refund|return|exchange|retour|rueckgabe|ruckgabe|devolucion|reso|iade/i,
+    text: /refund|return|exchange|retour|r[üu]ckgabe|devoluci[óo]n|reso|iade|de[ğg]i[şs]im/i,
+  },
+};
+
+/**
+ * Links on the home page that look like a shipping or refund policy, best first.
+ * Footer links rank before other links; only links on the same site are returned.
+ */
+export function findPolicyLinks(html: string, base: string, key: keyof typeof POLICY_PATHS): string[] {
+  const footerAt = html.search(/<footer\b/i);
+  const zones = footerAt >= 0 ? [html.slice(footerAt), html.slice(0, footerAt)] : [html];
+  const words = POLICY_WORDS[key];
+  const found: { url: string; score: number }[] = [];
+  zones.forEach((zone, zi) => {
+    for (const m of zone.matchAll(/<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+      let url: URL;
+      try {
+        url = new URL(decodeEntities(m[1]!), base);
+      } catch {
+        continue;
+      }
+      if (!/^https?:$/.test(url.protocol) || !sameSite(url.hostname, new URL(base).hostname)) continue;
+      const text = htmlToText(m[2]!).slice(0, 80);
+      const hrefHit = words.href.test(url.pathname);
+      const textHit = words.text.test(text);
+      if (!hrefHit && !textHit) continue;
+      // Skip product/collection pages and account pages that only mention the word.
+      if (/\/(products|collections|account|cart|search|blogs)\b/i.test(url.pathname)) continue;
+      const score = (zi === 0 && footerAt >= 0 ? 4 : 0) + (hrefHit ? 2 : 0) + (textHit ? 2 : 0) + (/\/(policies|pages)\//.test(url.pathname) ? 1 : 0);
+      url.hash = "";
+      found.push({ url: url.toString(), score });
+    }
+  });
+  const seen = new Set<string>();
+  return found
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.url)
+    .filter((u) => (seen.has(u) ? false : (seen.add(u), true)));
+}
+
+function sameSite(a: string, b: string): boolean {
+  return a.replace(/^www\./, "") === b.replace(/^www\./, "");
+}
+
+async function readPolicy(url: string, f: Fetcher): Promise<Pick<PolicyInfo, "status" | "check" | "text" | "textLength" | "found">> {
+  const r = await f.get(url, { maxBytes: 600_000 });
+  let check = classify(r);
+  let text = "";
+  let len = 0;
+  if (check.ok) {
     const t = policyText(r.text);
-    p.found = t.length > MIN_POLICY_CHARS;
-    p.text = t.slice(0, POLICY_TEXT_MAX);
-    p.textLength = t.length;
-    if (!p.found) p.check = failCheck("too_short", r.status, `only ${t.length} characters of text`);
+    len = t.length;
+    text = t.slice(0, POLICY_TEXT_MAX);
+    if (len <= MIN_POLICY_CHARS) check = failCheck("too_short", r.status, `only ${len} characters of text`);
   }
-  return p;
+  return { status: r.status, check, text, textLength: len, found: check.ok };
+}
+
+/**
+ * Policy text: the standard Shopify URL first; if that is missing or empty, the best matching
+ * link from the home page (usually the footer). `homeHtml` is passed in when already fetched;
+ * otherwise `getHome` is called at most once, only when the fallback is needed.
+ */
+export async function fetchPolicy(
+  base: string,
+  key: keyof typeof POLICY_PATHS,
+  f: Fetcher,
+  getHome: () => Promise<string | null> = async () => null,
+): Promise<PolicyInfo> {
+  const p = emptyPolicy(`${base}${POLICY_PATHS[key]}`);
+  const std = await readPolicy(p.url, f);
+  Object.assign(p, std);
+  if (std.found) {
+    p.source = "standard";
+    return p;
+  }
+  const home = await getHome();
+  const link = home ? findPolicyLinks(home, base, key).find((u) => new URL(u).pathname !== POLICY_PATHS[key]) : undefined;
+  if (!link) return p;
+  const alt = await readPolicy(link, f);
+  if (!alt.found) return p;
+  return { ...p, ...alt, url: link, source: "home_link", standardCheck: std.check };
 }
 
 export async function fetchStoreInfo(base: string, f: Fetcher): Promise<StoreInfo> {
@@ -122,7 +201,8 @@ export async function fetchStoreInfo(base: string, f: Fetcher): Promise<StoreInf
     }
     if (!info.isShopify && info.reachable) info.warnings.push("not_shopify");
 
-    for (const key of ["shipping", "refund"] as const) info[key] = await fetchPolicy(info.base, key, f);
+    const homeHtml = isOk(home) ? home.text : null;
+    for (const key of ["shipping", "refund"] as const) info[key] = await fetchPolicy(info.base, key, f, async () => homeHtml);
     info.deliveryDays = info.shipping.found ? extractDeliveryDays(info.shipping.text) : null;
     info.returnWindowDays = info.refund.found ? extractReturnWindow(info.refund.text) : null;
     if (!info.shipping.found) info.warnings.push("no_shipping_policy");

@@ -54,9 +54,22 @@ export interface FetcherOptions {
   delayMs?: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  /** Wait before the single retry after HTTP 429 when the store sends no Retry-After (ms). */
+  retry429Ms?: number;
+  /** Upper bound for a Retry-After wait (ms). */
+  maxRetryWaitMs?: number;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Retry-After as seconds or HTTP date -> ms, capped; fallback when missing or unreadable. */
+export function retryWait(header: string | null, fallbackMs: number, maxMs: number, now = Date.now()): number {
+  if (!header) return Math.min(fallbackMs, maxMs);
+  const secs = Number(header);
+  if (Number.isFinite(secs)) return Math.max(0, Math.min(secs * 1000, maxMs));
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, Math.min(at - now, maxMs)) : Math.min(fallbackMs, maxMs);
+}
 
 export class Fetcher {
   requestsMade = 0;
@@ -71,6 +84,10 @@ export class Fetcher {
   private readonly delayMs: number;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly retry429Ms: number;
+  private readonly maxRetryWaitMs: number;
+  /** Number of 429 retries made (for diagnostics). */
+  retries = 0;
 
   constructor(o: FetcherOptions = {}) {
     this.maxRequests = o.maxRequests ?? 30;
@@ -78,6 +95,8 @@ export class Fetcher {
     this.delayMs = o.delayMs ?? 300;
     this.timeoutMs = o.timeoutMs ?? 12_000;
     this.fetchImpl = o.fetchImpl ?? ((...a) => fetch(...a));
+    this.retry429Ms = o.retry429Ms ?? 1500;
+    this.maxRetryWaitMs = o.maxRetryWaitMs ?? 3000;
   }
 
   get remaining(): number {
@@ -107,7 +126,8 @@ export class Fetcher {
   async get(url: string, opts: { maxBytes?: number; accept?: string } = {}): Promise<FetchResult> {
     let current = this.canonical(url);
     const maxBytes = opts.maxBytes ?? this.maxBytes;
-    for (let hop = 0; hop <= 5; hop++) {
+    let retried429 = false;
+    for (let hop = 0; hop <= 6; hop++) {
       if (this.requestsMade >= this.maxRequests) throw new BudgetExhausted(`request budget ${this.maxRequests} used`);
       let u: URL;
       try {
@@ -128,6 +148,14 @@ export class Fetcher {
         const err = e as Error;
         const timeout = err.name === "TimeoutError" || err.name === "AbortError" || /timed? ?out/i.test(err.message);
         return fail(current, `${timeout ? "timeout" : "network"}: ${err.message}`, timeout ? "timeout" : "network");
+      }
+      // Rate limited: wait once (Retry-After if given, capped) and try the same URL again.
+      if (resp.status === 429 && !retried429 && this.requestsMade < this.maxRequests) {
+        retried429 = true;
+        this.retries++;
+        await resp.body?.cancel();
+        await sleep(retryWait(resp.headers.get("retry-after"), this.retry429Ms, this.maxRetryWaitMs));
+        continue;
       }
       const loc = resp.headers.get("location");
       if (resp.status >= 300 && resp.status < 400 && loc) {

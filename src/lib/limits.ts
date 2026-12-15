@@ -43,6 +43,12 @@ export interface LimitStatus {
   usedGlobal: number;
   limits: LimitConfig;
   reason?: "ip" | "global";
+  /**
+   * Set when KV could not be read or written (e.g. more than one write per second to the same key,
+   * or the daily write quota is used up). The request is then allowed (fail open on counting only;
+   * the access code is still required) and the problem is reported to the UI.
+   */
+  storageError?: string;
 }
 
 /** Minimal KV surface used here (KVNamespace satisfies it). */
@@ -57,33 +63,67 @@ async function keys(ip: string, day: string) {
   return { ipKey: `u:${day}:ip:${await hashIp(ip, day)}`, globalKey: `u:${day}:all` };
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** KV errors are reported, not thrown: a busy counter must not break a report. */
+export const KV_RETRY_MS = 1100;
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
+
 /** Read current usage without consuming (no writes). */
 export async function peek(kv: KV | undefined, ip: string, cfg: LimitConfig, now = new Date()): Promise<LimitStatus> {
   if (!kv) return { enabled: false, allowed: true, usedIp: 0, usedGlobal: 0, limits: cfg };
   const { ipKey, globalKey } = await keys(ip, utcDay(now));
-  const [a, b] = await Promise.all([kv.get(ipKey), kv.get(globalKey)]);
+  let a: string | null, b: string | null;
+  try {
+    [a, b] = await Promise.all([kv.get(ipKey), kv.get(globalKey)]);
+  } catch (e) {
+    return { enabled: true, allowed: true, usedIp: 0, usedGlobal: 0, limits: cfg, storageError: `KV read failed: ${errText(e)}` };
+  }
   const usedIp = Number(a ?? 0);
   const usedGlobal = Number(b ?? 0);
   const reason = usedIp >= cfg.perIpPerDay ? "ip" : usedGlobal >= cfg.globalPerDay ? "global" : undefined;
   return { enabled: true, allowed: !reason, usedIp, usedGlobal, limits: cfg, reason };
 }
 
-/** Consume `units` if within limits. Writes only when allowed. */
+async function putWithRetry(kv: KV, key: string, value: string, retryMs: number): Promise<string | undefined> {
+  try {
+    await kv.put(key, value, { expirationTtl: TTL_S });
+    return undefined;
+  } catch (first) {
+    // KV allows about one write per second to the same key; wait once and retry.
+    await sleep(retryMs);
+    try {
+      await kv.put(key, value, { expirationTtl: TTL_S });
+      return undefined;
+    } catch (e) {
+      return `KV write failed: ${errText(e)} (first try: ${errText(first)})`;
+    }
+  }
+}
+
+/** Consume `units` if within limits. Writes only when allowed. Never throws on KV errors. */
 export async function consume(
   kv: KV | undefined,
   ip: string,
   cfg: LimitConfig,
   units = 1,
   now = new Date(),
+  retryMs = KV_RETRY_MS,
 ): Promise<LimitStatus> {
   const st = await peek(kv, ip, cfg, now);
-  if (!kv || !st.allowed) return st;
+  if (!kv || !st.allowed || st.storageError) return st;
   if (st.usedIp + units > cfg.perIpPerDay) return { ...st, allowed: false, reason: "ip" };
   if (st.usedGlobal + units > cfg.globalPerDay) return { ...st, allowed: false, reason: "global" };
   const { ipKey, globalKey } = await keys(ip, utcDay(now));
-  await Promise.all([
-    kv.put(ipKey, String(st.usedIp + units), { expirationTtl: TTL_S }),
-    kv.put(globalKey, String(st.usedGlobal + units), { expirationTtl: TTL_S }),
-  ]);
-  return { ...st, usedIp: st.usedIp + units, usedGlobal: st.usedGlobal + units };
+  const errors = (await Promise.all([
+    putWithRetry(kv, ipKey, String(st.usedIp + units), retryMs),
+    putWithRetry(kv, globalKey, String(st.usedGlobal + units), retryMs),
+  ])).filter(Boolean);
+  const out: LimitStatus = { ...st, usedIp: st.usedIp + units, usedGlobal: st.usedGlobal + units };
+  if (errors.length) {
+    console.error("usage counter", errors.join(" | "));
+    out.storageError = errors.join(" | ");
+  }
+  return out;
 }
