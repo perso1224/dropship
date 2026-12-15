@@ -1,6 +1,7 @@
 /* Store Reality Check — app-style shell (fixed top bar, scrolling content, fixed bottom tab bar).
    Shopify-admin colours. Sizes in rem so the user's text-size setting scales everything;
-   1rem = 16px is the smallest text anywhere. Colours meet WCAG AA contrast. */
+   Compact scale: the root is 87.5% of the browser size (14px by default), body text 15px, controls
+   at least 44px high (Apple's minimum touch target). Colours meet WCAG AA contrast. */
 :root {
   --bg: #f1f1f1; --card: #fff; --fg: #202223; --muted: #5c5f62; --line: #d2d5d8;
   --accent: #008060; --accent-dark: #006e52; --focus: #005bd3;
@@ -11,7 +12,7 @@
   --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
 }
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; height: 100%; overflow: hidden; }
+html { font-size: 87.5%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; height: 100%; overflow: hidden; }
 body { margin: 0; position: relative; height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column;
   font: 1.0625rem/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color: var(--fg); background: var(--bg); }
@@ -40,7 +41,7 @@ main > * { max-width: 56rem; margin-left: auto; margin-right: auto; }
 .tabbar { flex: none; background: #fff; border-top: 1px solid var(--line); z-index: 10;
   padding: 0 var(--safe-r) var(--safe-b) var(--safe-l); }
 .tabbar-in { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 56rem; margin: 0 auto; }
-.navtab { margin: 0; width: 100%; min-height: 3.5rem; padding: .3rem 0 .25rem; border: 0; border-radius: 0; background: transparent;
+.navtab { margin: 0; width: 100%; min-height: 3.3rem; padding: .3rem 0 .25rem; border: 0; border-radius: 0; background: transparent;
   color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem;
   font-size: 1rem; font-weight: 500; line-height: 1.15; position: relative; }
 .navtab .nl { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -51,7 +52,7 @@ main > * { max-width: 56rem; margin-left: auto; margin-right: auto; }
 
 /* ---------- language switch ---------- */
 .langs { display: flex; flex: none; }
-button.lang { width: 3rem; min-height: 3rem; margin: 0; border-radius: 0; border: 1px solid #8c9196; background: #fff; color: var(--fg); font-weight: 600; font-size: 1rem; }
+button.lang { width: 3.15rem; min-height: 3.15rem; margin: 0; border-radius: 0; border: 1px solid #8c9196; background: #fff; color: var(--fg); font-weight: 600; font-size: 1rem; }
 button.lang:first-child { border-radius: .5rem 0 0 .5rem; }
 button.lang:last-child { border-radius: 0 .5rem .5rem 0; border-left: 0; }
 button.lang.on { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -65,7 +66,7 @@ button.lang.on { background: var(--accent); border-color: var(--accent); color: 
 
 /* ---------- forms and buttons (touch targets >= 48px) ---------- */
 label { display: block; font-weight: 600; margin: .6rem 0 .4rem; }
-input, select, textarea, button, a.button { font: inherit; width: 100%; min-height: 3rem; padding: .6rem .75rem;
+input, select, textarea, button, a.button { font: inherit; width: 100%; min-height: 3.15rem; padding: .6rem .75rem;
   border-radius: .5rem; border: 1px solid #8c9196; background: #fff; color: inherit; }
 input.big, button.big { min-height: 3.5rem; font-size: 1.125rem; }
 button, a.button { cursor: pointer; margin-top: .6rem; font-weight: 600; display: inline-flex; align-items: center; justify-content: center;
@@ -76,7 +77,7 @@ button.secondary, a.button.secondary { background: #fff; color: var(--fg); borde
 button:disabled { opacity: .55; }
 button.seg { background: #fff; border-color: var(--accent); color: var(--accent-dark); flex: 1; }
 button.seg.on { background: var(--accent); color: #fff; }
-input[type=range] { padding: 0; min-height: 3rem; border: 0; accent-color: var(--accent); }
+input[type=range] { padding: 0; min-height: 3.15rem; border: 0; accent-color: var(--accent); }
 input[type=file] { font-size: 1rem; }
 .error { color: var(--bad); font-weight: 600; }
 .warn { color: var(--warn); }
@@ -86,7 +87,7 @@ input[type=file] { font-size: 1rem; }
 #login form { margin: 0; }
 
 /* ---------- folds ---------- */
-details > summary { cursor: pointer; font-weight: 600; min-height: 3rem; display: flex; align-items: center; gap: .5rem; list-style: none; }
+details > summary { cursor: pointer; font-weight: 600; min-height: 3.15rem; display: flex; align-items: center; gap: .5rem; list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
 details > summary::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform .15s; flex: none; }
 details[open] > summary::after { transform: rotate(180deg); }
@@ -154,7 +155,7 @@ ul.counts { list-style: none; padding: 0; margin: .4rem 0; display: flex; flex-w
 .toolbar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .5rem 0; }
 .toolbar button { width: auto; margin: 0; }
 ul.plainlist { list-style: none; margin: 0; padding: 0; }
-button.prow, .prow.plain { display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 3.5rem; margin: 0; padding: .4rem 1rem;
+button.prow, .prow.plain { display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 3.15rem; margin: 0; padding: .4rem 1rem;
   border: 0; border-top: 1px solid var(--line); border-radius: 0; background: #fff; font-weight: 500; text-align: left; }
 button.prow::after { content: "›"; color: var(--muted); font-size: 1.4rem; line-height: 1; }
 .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -177,7 +178,7 @@ button.prow::after { content: "›"; color: var(--muted); font-size: 1.4rem; lin
 .sheet-grab { width: 2.5rem; height: .3rem; border-radius: 999px; background: #babfc3; margin: .5rem auto .25rem; flex: none; }
 .sheet-head { display: flex; align-items: flex-start; gap: .5rem; flex: none; }
 .sheet-head h2 { flex: 1; margin: .5rem 0; overflow-wrap: anywhere; }
-.sheet-head .close { width: 3rem; height: 3rem; min-height: 3rem; margin: 0; padding: 0; border: 0; background: #f1f1f1; border-radius: 999px; font-size: 1.25rem; flex: none; }
+.sheet-head .close { width: 3.15rem; height: 3.15rem; min-height: 3.15rem; margin: 0; padding: 0; border: 0; background: #f1f1f1; border-radius: 999px; font-size: 1.25rem; flex: none; }
 .sheet-body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 1rem; flex: 1; min-height: 0; }
 
 /* ---------- tables: scroll sideways, text stays 1rem, first column stays put ---------- */
@@ -187,8 +188,8 @@ button.prow::after { content: "›"; color: var(--muted); font-size: 1.4rem; lin
 .atable th:first-child { text-align: left; }
 .scroll .atable tr > :first-child { position: sticky; left: 0; z-index: 1; box-shadow: 2px 0 3px rgba(0,0,0,.08); }
 .ptable th.pt { min-width: 9rem; max-width: 11rem; white-space: normal; font-weight: 600; }
-.atable input.num { min-height: 3rem; width: 7rem; padding: .4rem; text-align: right; font-size: 1rem; }
-.ptable select.bsel { min-height: 3rem; padding: .25rem .4rem; width: 10rem; font-size: 1rem; }
+.atable input.num { min-height: 3.15rem; width: 7rem; padding: .4rem; text-align: right; font-size: 1rem; }
+.ptable select.bsel { min-height: 3.15rem; padding: .25rem .4rem; width: 10rem; font-size: 1rem; }
 .ptable td.c-red { color: var(--red); font-weight: 600; }
 .ptable td.c-green { color: var(--green); font-weight: 600; }
 
@@ -197,11 +198,11 @@ button.prow::after { content: "›"; color: var(--muted); font-size: 1.4rem; lin
 .sens { font-size: 1.125rem; }
 .rule { margin: .5rem 0; }
 ul.plain { padding-left: 1.25rem; margin: .5rem 0; }
-label.fee { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .5rem 0 0; min-height: 3rem; }
+label.fee { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .5rem 0 0; min-height: 3.15rem; }
 label.fee input[type=checkbox], label.chk input { width: 1.5rem; min-height: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--accent); }
 fieldset.markets { border: 0; padding: 0; margin: .75rem 0 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 fieldset.markets legend { font-weight: 600; padding: 0; margin-bottom: .25rem; }
-label.chk { display: inline-flex; align-items: center; gap: .5rem; font-weight: 400; min-height: 3rem; margin: 0; }
+label.chk { display: inline-flex; align-items: center; gap: .5rem; font-weight: 400; min-height: 3.15rem; margin: 0; }
 ol.problems { padding-left: 1.4rem; margin: .25rem 0; }
 ol.problems li details > p { margin: 0 0 .5rem; }
 ul.claims { list-style: none; padding: 0; margin: .4rem 0; }
@@ -227,7 +228,7 @@ ul.claims li { border-left: 3px solid var(--red); padding: .25rem .6rem; margin:
 
 /* ---------- report chat: floating button + small bottom panel ---------- */
 .fab { position: fixed; z-index: 20; right: calc(var(--safe-r) + 1rem); bottom: calc(var(--tabbar-h, 4rem) + .75rem);
-  width: 3rem; height: 3rem; min-height: 3rem; margin: 0; padding: 0; border-radius: 999px; border: 0;
+  width: 3.15rem; height: 3.15rem; min-height: 3.15rem; margin: 0; padding: 0; border-radius: 999px; border: 0;
   background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .fab:active { background: var(--accent-dark); }
 .fab svg { width: 1.6rem; height: 1.6rem; }
@@ -240,9 +241,11 @@ body.has-fab main { padding-bottom: 4.5rem; }
 .msg.user { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: .25rem; }
 .msg.warn { align-self: flex-start; background: #fff5d6; border: 1px solid #c49000; color: var(--fg); }
 .msg.intro { color: var(--muted); }
-.chat-presets { display: flex; flex-wrap: wrap; gap: .4rem; padding: .25rem 0; flex: none; }
-.chat-presets .chip { width: auto; flex: none; margin: 0; border-radius: 999px; white-space: nowrap; font-size: 1rem; }
+/* Ready questions: small chips at the end of the conversation (they scroll with it, no fixed space). */
+.quick { display: flex; flex-wrap: wrap; gap: .35rem; align-self: flex-start; max-width: 100%; }
+.quick .chip { width: auto; flex: none; margin: 0; min-height: 2.6rem; padding: .3rem .8rem; border-radius: 999px;
+  border-color: var(--accent); color: var(--accent-dark); white-space: nowrap; font-size: 1rem; font-weight: 600; }
 .chat-form { display: flex; gap: .4rem; flex: none; margin-top: .25rem; }
 .chat-form input { flex: 1; min-width: 0; }
-.chat-form .send { width: 3rem; flex: none; margin: 0; padding: 0; }
+.chat-form .send { width: 3.15rem; flex: none; margin: 0; padding: 0; }
 .chat-foot { flex: none; margin: .35rem 0 .5rem; }

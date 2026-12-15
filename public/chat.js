@@ -38,7 +38,6 @@ export function createChat({ api, t, esc, getLang, preset = null, body, outside,
       <div class="sheet-grab" aria-hidden="true"></div>
       <div class="sheet-head"><h2 id="chatTitle"></h2><button type="button" class="close" data-close>✕</button></div>
       <div class="chat-log" id="chatLog" role="log" aria-live="polite" tabindex="-1"></div>
-      <div class="chat-presets" role="group">${PRESETS.map(([k]) => `<button type="button" class="secondary chip" data-q="${k}"></button>`).join("")}</div>
       <form class="chat-form" id="chatForm">
         <label for="chatInput" class="sr-only" id="chatInputLabel"></label>
         <input id="chatInput" type="text" maxlength="300" autocomplete="off" enterkeyhint="send">
@@ -69,15 +68,12 @@ export function createChat({ api, t, esc, getLang, preset = null, body, outside,
     return `<div class="msg bot"><span class="sr-only">${t("chat_bot")}: </span>${esc(m.text)}${m.est ? ` <span class="badge est">${t("estimate")}</span>` : ""}</div>`;
   }
 
+  /** Ready questions as small chips after the last message. */
+  const quick = () => `<div class="quick" role="group" aria-label="${esc(t("chat_presets"))}">${PRESETS.map(([k, label]) => `<button type="button" class="secondary chip" data-q="${k}" aria-label="${esc(t(label))}">${esc(t(label))}</button>`).join("")}</div>`;
+
   function render() {
     $("#chatTitle").textContent = t("chat_title");
     $(".close").setAttribute("aria-label", t("close"));
-    $(".chat-presets").setAttribute("aria-label", t("chat_presets"));
-    dlg.querySelectorAll("[data-q]").forEach((b) => {
-      const label = t(PRESETS.find(([k]) => k === b.dataset.q)[1]);
-      b.textContent = label; b.setAttribute("aria-label", label);
-      b.disabled = busy || limited;
-    });
     const input = $("#chatInput");
     $("#chatInputLabel").textContent = t("chat_input_label");
     input.placeholder = preset ? t("chat_sample_only") : t("chat_placeholder");
@@ -89,7 +85,7 @@ export function createChat({ api, t, esc, getLang, preset = null, body, outside,
       : limited ? t("chat_limit")
       : used != null ? fmt("chat_left", { n: Math.max(0, limit - used) }) : t("chat_foot");
     const log = $("#chatLog");
-    log.innerHTML = `<div class="msg bot intro">${esc(t("chat_intro"))}</div>${msgs.map(bubble).join("")}${busy ? `<div class="msg bot typing"><span aria-hidden="true">⏳</span> ${t("chat_thinking")}</div>` : ""}`;
+    log.innerHTML = `<div class="msg bot intro">${esc(t("chat_intro"))}</div>${msgs.map(bubble).join("")}${busy ? `<div class="msg bot typing"><span aria-hidden="true">⏳</span> ${t("chat_thinking")}</div>` : ""}${busy || limited ? "" : quick()}`;
     const count = msgs.length + (busy ? 1 : 0);
     if (count !== shown) { shown = count; log.scrollTop = log.scrollHeight; }
     fab.setAttribute("aria-label", t("chat_open"));
