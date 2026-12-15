@@ -1,9 +1,9 @@
-import { json } from "../../src/lib/http";
-import { usageNow } from "../../src/lib/usage";
-import type { Env } from "../../src/lib/env";
+import { json } from "../lib/http";
+import { usageNow } from "../lib/usage";
+import type { Env } from "../lib/env";
 
-/** Requires the access code (middleware). Used by the UI to verify the code. Reads KV, never writes. */
-export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
+/** GET /api/health — used by the UI to verify the code. Reads KV, never writes. */
+export async function health(request: Request, env: Env): Promise<Response> {
   const usage = await usageNow(request, env);
   return json({
     ok: true,
@@ -13,4 +13,4 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     limitsEnabled: usage.enabled,
     usage: { usedIp: usage.usedIp, usedGlobal: usage.usedGlobal, limits: usage.limits },
   });
-};
+}

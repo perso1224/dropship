@@ -1,11 +1,13 @@
-import { apiError, json } from "../../../src/lib/http";
-import { useUnits } from "../../../src/lib/usage";
-import { probeStore } from "../../../src/probe";
-import { UrlBlocked } from "../../../src/lib/urlguard";
-import type { Env } from "../../../src/lib/env";
+import { apiError, json } from "../lib/http";
+import { useUnits } from "../lib/usage";
+import { probeStore } from "../probe";
+import { UrlBlocked } from "../lib/urlguard";
+import type { Env } from "../lib/env";
+
+export { probePage } from "./probepage";
 
 /** GET /api/probe/check?store=example.com — probes one store (1 usage unit). */
-export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
+export async function probeCheck(request: Request, env: Env): Promise<Response> {
   const store = new URL(request.url).searchParams.get("store") ?? "";
   if (!store) return apiError("bad_request", "store parameter missing", 400);
   const st = await useUnits(request, env, 1);
@@ -16,4 +18,4 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     if (e instanceof UrlBlocked) return apiError("url_blocked", e.message, 400);
     throw e;
   }
-};
+}

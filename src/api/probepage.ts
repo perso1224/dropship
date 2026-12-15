@@ -1,13 +1,12 @@
-import { html, escapeHtml } from "../../../src/lib/http";
-import { SAMPLE_STORES } from "../../../src/probe";
-import type { Env } from "../../../src/lib/env";
+import { html, escapeHtml } from "../lib/http";
+import { SAMPLE_STORES } from "../probe";
 
 /**
  * GET /api/probe — hidden page (not linked from the UI). Contains no data; it asks for the
  * access code (or reuses the one saved by the main app) and calls /api/probe/check per store,
  * filling a phone-readable table as results arrive.
  */
-export const onRequestGet: PagesFunction<Env> = async () => {
+export function probePage(): Response {
   const stores = escapeHtml(SAMPLE_STORES.join("\n"));
   return html(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -75,4 +74,4 @@ document.getElementById("go").onclick=async()=>{
   sum.textContent=summary(results,list.length);
 };
 </script></body></html>`);
-};
+}

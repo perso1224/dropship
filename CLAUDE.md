@@ -8,7 +8,7 @@ Persistent rules for this project. Read BRIEF.md for the full spec.
 
 ## Working style
 - Work phase by phase as listed in BRIEF.md. At the end of each phase: run the tests, run the app, tell me in 3-5 lines what works and what does not, then WAIT for my "devam" before starting the next phase.
-- Keep it small. No frameworks or dependencies unless they clearly save time. No database (Workers KV only for usage counters). No build step: Cloudflare Pages deploys the repo as is (`public/` + TypeScript `functions/`).
+- Keep it small. No frameworks or dependencies unless they clearly save time. No database (Workers KV only for usage counters). No build step: one Cloudflare Worker (`wrangler.jsonc`) serves `public/` as static assets and the TypeScript `/api/*` routes; deployed with `npx wrangler deploy`.
 - Never invent facts. Tariff rates, VAT rates and regulations go into editable JSON config files with `source`, `checked_on` and `confidence` fields. If you cannot verify a number from an official source, mark it `"confidence": "low"` and tell me. Do not silently guess.
 - Every number the app shows that depends on an assumption must be labelled as an estimate.
 

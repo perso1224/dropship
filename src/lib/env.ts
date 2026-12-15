@@ -1,8 +1,12 @@
-/** Bindings and secrets configured in the Cloudflare Pages dashboard. */
+/**
+ * Bindings (wrangler.jsonc) and secrets (Cloudflare dashboard → Worker → Settings → Variables and Secrets).
+ */
 export interface Env {
+  /** Static assets from public/ (wrangler.jsonc "assets.binding"). */
+  ASSETS?: Fetcher;
   /** Secret. Shared access code typed once on the phone. Required: without it every API call is refused. */
   ACCESS_CODE?: string;
-  /** KV namespace for daily usage counters. Optional: without it limits are off (shown in /api/health). */
+  /** KV namespace for daily usage counters (wrangler.jsonc). Without it limits are off (shown in /api/health). */
   USAGE_KV?: KVNamespace;
   /** Plain vars (optional), defaults in limits.ts. */
   LIMIT_PER_IP_PER_DAY?: string;

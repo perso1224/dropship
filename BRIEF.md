@@ -1,8 +1,11 @@
 # BRIEF — Store Reality Check
 
 > **Revision 2 (2026-12-14):** the owner has no computer; everything is managed from a phone.
-> The app now runs on **Cloudflare Pages** (free `*.pages.dev` address) with a **TypeScript backend as
-> Pages Functions**. The Python/FastAPI plan of revision 1 is dropped. Changes are marked **[R2]**.
+> The Python/FastAPI plan of revision 1 is dropped. Changes are marked **[R2]**.
+> **Revision 3 (2026-12-15):** Cloudflare now steers new projects to Workers, so the app is **one Cloudflare
+> Worker** named `dropship` (free `dropship.<account>.workers.dev` address): static assets from `public/` and the
+> TypeScript `/api/*` routes in the same Worker, configured in `wrangler.jsonc`, deployed with `npx wrangler deploy`.
+> Wherever this brief says "Pages", "Pages Functions" or `pages.dev`, read "the Worker" / `workers.dev`.
 
 ## 1. What we are building
 A small web app for dropshippers. The user gives a Shopify store URL (or uploads a Shopify product CSV export). Within about 60 seconds the app produces a report:
@@ -25,16 +28,16 @@ It will be shown live at an e-commerce event to roughly 5-10 dropshippers (begin
 Both views come from the same data. **[R2]** Both views are designed **phone-first** (single column, 48px touch targets, cards instead of wide tables on small screens; the Pro table scrolls horizontally).
 
 ## 4. Tech constraints **[R2 — rewritten]**
-- **Hosting:** Cloudflare Pages, free plan, `https://<project>.pages.dev`. Deployed automatically from the GitHub repo (Git integration). No computer is needed at any point: setup, secrets, logs and redeploys are done in the Cloudflare dashboard and GitHub from a phone browser. Steps in `DEPLOY.md`.
-- **Backend:** TypeScript **Pages Functions** in `functions/` (routes) with shared code in `src/`. Cloudflare compiles the TypeScript itself; there is **no build command**. Store fetching and all LLM calls happen only inside Functions.
+- **Hosting [R3]:** one Cloudflare Worker `dropship`, free plan, `https://dropship.<account>.workers.dev`. Deployed automatically from the GitHub repo (Workers Builds, deploy command `npx wrangler deploy`, no build command). `wrangler.jsonc` defines the static assets (`public/`, only `/api/*` runs the Worker), the KV binding and the entry `src/worker.ts`. No computer is needed: setup, secrets, logs and redeploys are done in the Cloudflare dashboard and GitHub from a phone browser. Steps in `DEPLOY.md`.
+- **Backend [R3]:** TypeScript in `src/` — `src/worker.ts` (router + access check), `src/api/*` (route handlers), shared code in `src/lib`, features in `src/ingest`, later `src/margin`, `src/llm`. Wrangler bundles the TypeScript itself. Store fetching and all LLM calls happen only inside the Worker.
 - **Frontend:** plain HTML/CSS/JS (ES modules) in `public/`, **phone-first**, no framework, no build step. All UI strings in `public/i18n.json` (TR/EN).
 - **Secrets:** API keys and the access code are read **only** from Cloudflare encrypted environment variables (Secrets). Never in the repo, never sent to the browser, never logged. `/api/health` reports only whether each provider is configured.
 - **Access control:** a shared **access code** (secret `ACCESS_CODE`, min 8 characters, recommend 12+ random). The phone UI asks for it once and stores it in `localStorage`; every `/api/*` call sends it in the `X-Access-Code` header. Missing secret = every API call refused (fail closed). Wrong codes are slowed down (no KV write, so guessing cannot burn the KV budget).
-- **Usage limits:** daily per-IP and global limits in **Workers KV** (binding `USAGE_KV`). Only expensive actions consume units (starting a report = 1, one probe check = 1, one LLM call = 1 from Phase 3). IPs are stored only as a hash of IP + day. Defaults: 40 units per IP per day, 200 per day in total; editable via plain env vars `LIMIT_PER_IP_PER_DAY`, `LIMIT_GLOBAL_PER_DAY`. KV is eventually consistent, so limits are approximate. Without the KV binding the app still works but shows "limits off".
+- **Usage limits:** daily per-IP and global limits in **Workers KV** (binding `USAGE_KV`, declared in `wrangler.jsonc`; created automatically on the first deploy). Only expensive actions consume units (starting a report = 1, one probe check = 1, one LLM call = 1 from Phase 3). IPs are stored only as a hash of IP + day. Defaults: 40 units per IP per day, 200 per day in total; editable via plain env vars `LIMIT_PER_IP_PER_DAY`, `LIMIT_GLOBAL_PER_DAY`. KV is eventually consistent, so limits are approximate. Without the KV binding the app still works but shows "limits off".
 - **Free-plan budget (to verify — see §4a):** each consumed unit costs 2 KV writes. 200 units/day = 400 writes, under the ~1,000 writes/day free limit with room for the LLM daily counter. LLM results are cached with the **Cache API** (free, per data centre, no KV writes) keyed by content hash; KV is not used as a general cache.
-- **Pipeline shape:** instead of one long SSE stream, the **phone orchestrates small API calls** (ingest → store info → LLM batch 1..3 → summary) and shows each step as it finishes ("partial results as they arrive"). Each Function call stays well under the per-invocation subrequest cap (~50 on free) and the small free CPU budget (~10 ms CPU; waiting on the network does not count). Responses are parsed with cheap regex/JSON code, product pages are fetched with byte caps, `products.json` is read with a small page size.
+- **Pipeline shape:** instead of one long SSE stream, the **phone orchestrates small API calls** (ingest → store info → LLM batch 1..3 → summary) and shows each step as it finishes ("partial results as they arrive"). Each Worker call stays well under the per-invocation subrequest cap (~50 on free) and the small free CPU budget (~10 ms CPU; waiting on the network does not count). Responses are parsed with cheap regex/JSON code, product pages are fetched with byte caps, `products.json` is read with a small page size.
 - **LLM access** through an **OpenAI-compatible chat completions client** configured by secrets: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, plus optional `LLM_FALLBACK_*`. If the first provider fails or rate-limits, switch to the fallback automatically and show a small notice. Free-tier providers (Gemini first, Groq fallback), so budget calls: max one LLM call per batch of ~5 products, descriptions truncated, at most 15 products per report (picked by price spread and variety), results cached by content hash.
-- **Demo/offline mode:** `DEMO_MODE=1` (or the "Demo stores" button) serves pre-computed reports for the 3 synthetic fixture stores from static JSON in `public/demo/`. It needs no store fetch and no LLM call, so it works even if the store or LLM providers are down. (It still needs the phone to reach `pages.dev`; see DEMO.md for the no-internet fallback: a saved PDF of each demo report.)
+- **Demo/offline mode:** `DEMO_MODE=1` (or the "Demo stores" button) serves pre-computed reports for the 3 synthetic fixture stores from static JSON in `public/demo/`. It needs no store fetch and no LLM call, so it works even if the store or LLM providers are down. (It still needs the phone to reach `workers.dev`; see DEMO.md for the no-internet fallback: a saved PDF of each demo report.)
 - **Tests:** unit tests with Vitest (`npm test`), type check with `tsc`. They run in **GitHub Actions** on every push, so results are visible on the phone in the GitHub app. No test runs on the user's side.
 
 ### 4a. Cloudflare free-plan figures (low confidence until verified)
@@ -42,7 +45,7 @@ These shape the design but could not be checked against the official docs from t
 
 | Limit | Assumed value | Design response |
 |---|---|---|
-| Functions requests | 100,000 / day | far above demo need |
+| Worker requests | 100,000 / day | far above demo need; static files do not run the Worker |
 | CPU per invocation | ~10 ms | small calls, regex parsing, byte caps |
 | Subrequests per invocation | 50 | ≤ 30 per call, probe = 1 store per call |
 | KV writes | 1,000 / day | only counters; 2 writes per unit |
@@ -101,7 +104,7 @@ Single page, **[R2] phone-first**: access-code screen (first visit only), URL bo
 - Write `DEMO.md`: 30-second pitch in Turkish and English, the exact tap path on the phone, what to say if the Wi-Fi or mobile data dies (saved PDFs), what to say about data privacy.
 
 ## 11. Phases and definition of done
-- **Phase 0 [R2]:** Cloudflare Pages scaffold (Functions + public), access code, KV limits, `/api/probe`, README, DEPLOY.md, GitHub Actions tests. Done when the site is live on `pages.dev`, the code screen works and the probe table loads on the phone.
+- **Phase 0 [R2]:** Cloudflare Pages scaffold (Functions + public), access code, KV limits, `/api/probe`, README, DEPLOY.md, GitHub Actions tests. Done when the site is live on `workers.dev`, the code screen works and the probe table loads on the phone.
 - **Phase 1:** ingestion with fallbacks and the Product model. Done when 3 different stores and 1 CSV load correctly on the deployed site.
 - **Phase 2:** margin engine (TypeScript) with unit tests and rules files with sources. Done when tests pass in GitHub Actions and the assumptions are readable.
 - **Phase 3:** LLM module with provider fallback, schema validation, cache. Done when a batch of 5 products returns valid JSON on both providers (via a hidden test endpoint on the deployed site).

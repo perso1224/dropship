@@ -1,0 +1,29 @@
+{
+  // Store Reality Check — one Worker serving public/ as static assets plus the /api/* routes.
+  // Deploy: `npx wrangler deploy` (no build command; Wrangler bundles the TypeScript itself).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dropship",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // Only /api/* runs the Worker; every other path is a static file (free, no Worker request).
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "none"
+  },
+  "kv_namespaces": [
+    {
+      // Daily usage counters. No "id": on the first deploy Wrangler creates the namespace
+      // automatically and binds it; later deploys reuse it. To use an existing namespace,
+      // add "id": "<namespace id>" here.
+      "binding": "USAGE_KV"
+    }
+  ],
+  // Secrets (ACCESS_CODE, LLM_*) and optional plain vars are set in the dashboard;
+  // keep them when deploying instead of wiping vars that are not in this file.
+  "keep_vars": true,
+  "observability": { "enabled": true, "head_sampling_rate": 1 }
+}

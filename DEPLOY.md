@@ -1,48 +1,42 @@
-# DEPLOY — Cloudflare Pages from a phone
+# DEPLOY — one Cloudflare Worker, from a phone
+
+The app is **one Worker named `dropship`**. It serves the static files in `public/` and the `/api/*` routes.
+Everything is in [`wrangler.jsonc`](wrangler.jsonc): Worker name, static assets, and the KV binding for daily limits.
+Cloudflare builds it from GitHub with **`npx wrangler deploy`**. There is no build command.
 
 Everything below works from a phone browser. No computer, no terminal.
-Tip: the Cloudflare dashboard is easier in landscape, or with the browser's **"Desktop site"** option on.
+Tip: the Cloudflare dashboard is easier in landscape or with the browser's **Desktop site** option on.
 
-> Menu names were written from memory on 2026-12-14 and could not be checked against Cloudflare's docs at that time.
-> If a label differs slightly, look for the closest match; the order of steps stays the same.
+> Menu names were written on 2026-12-15 without access to Cloudflare's docs. If a label differs slightly, pick
+> the closest match; the order of steps stays the same.
+> **Do not touch the existing `cupped-updates` project.** This app is a separate Worker called `dropship`.
 
 ## 0. What you need
-- A GitHub account with access to the repo `perso1224/dropship` (the GitHub app is handy for checking tests).
-- A free Cloudflare account: sign up at `dash.cloudflare.com`.
-- Free API keys for the AI providers (needed from Phase 3):
-  - Gemini: Google AI Studio → *Get API key*.
-  - Groq (fallback): console.groq.com → *API Keys*.
-- An **access code**: 12+ random characters (for example 3 random words joined with dashes and a number). This is what you type on the phone to open the app.
+- Access to the GitHub repo `perso1224/dropship`. The GitHub app is handy for checking tests.
+- A free Cloudflare account.
+- An **access code**: 12+ random characters, e.g. three random words joined with dashes plus a number.
+- From Phase 3: free API keys for Gemini (Google AI Studio → *Get API key*) and Groq (console.groq.com → *API Keys*).
 
-## 1. Connect the GitHub repo
-1. Cloudflare dashboard → **Workers & Pages** → **Create** → choose the **Pages** tab → **Import an existing Git repository** (or **Connect to Git**).
-2. Choose **GitHub** → sign in → in GitHub's screen pick **Only select repositories** → `perso1224/dropship` → **Install & Authorize**.
-3. Back in Cloudflare, select the repo → **Begin setup**.
+## 1. Create the Worker from the GitHub repo
+1. Cloudflare dashboard → **Workers & Pages** (or **Compute → Workers**) → **Create application** → **Import a repository** (Continue with GitHub).
+2. If asked, allow the Cloudflare GitHub app for **Only select repositories** → `perso1224/dropship`.
+3. Select `perso1224/dropship` and fill in:
 
-## 2. Build settings
 | Field | Value |
 |---|---|
-| Project name | e.g. `store-reality-check` → the address becomes `https://store-reality-check.pages.dev` |
-| Production branch | `claude/beautiful-brown-2w8lrn` (the branch the code is pushed to; change to `main` later if you merge) |
-| Framework preset | **None** |
+| Project name | **`dropship`** (must match `"name"` in `wrangler.jsonc`) |
 | Build command | *(leave empty)* |
-| Build output directory | `public` |
-| Root directory | *(leave empty / `/`)* |
+| Deploy command | `npx wrangler deploy` |
+| Non-production branch deploy command | leave the default (`npx wrangler versions upload`) |
+| Path / root directory | `/` *(leave empty)* |
+| Production branch | `claude/beautiful-brown-2w8lrn` (the repo's default branch; it should be pre-selected) |
 
-Tap **Save and Deploy**. The first deploy takes 1–2 minutes. Cloudflare compiles the TypeScript in `functions/` by itself.
-The site will open but say "access code not set" until step 4.
+4. Tap **Create and deploy** (or **Deploy**). The first build takes 1–3 minutes. Cloudflare installs the packages, Wrangler bundles the TypeScript, and on the first deploy it **creates the KV namespace automatically** (named like `dropship-usage-kv`) and connects it.
+5. When it finishes, the address is shown: `https://dropship.<your-subdomain>.workers.dev`.
+   Opening it now shows the code screen, but no code works until step 2.
 
-## 3. Create the usage-limit storage (KV)
-1. Dashboard → **Storage & Databases** → **KV** (older layout: Workers & Pages → KV) → **Create namespace** → name `src-usage` → **Add**.
-2. Open your Pages project → **Settings** → **Bindings** → **Add** → **KV namespace**.
-   - Variable name: `USAGE_KV`
-   - KV namespace: `src-usage`
-   - Do this for **Production** (and **Preview** too if you will use preview links).
-
-Without this binding the app still works, but the status line says "daily limits are off".
-
-## 4. Add secrets
-Project → **Settings** → **Variables and Secrets** → **Add**. Choose type **Secret** (encrypted) for each:
+## 2. Add secrets
+Worker `dropship` → **Settings** → **Variables and Secrets** → **Add**. For each one choose type **Secret**:
 
 | Name | Value | Needed from |
 |---|---|---|
@@ -54,26 +48,25 @@ Project → **Settings** → **Variables and Secrets** → **Add**. Choose type 
 | `LLM_FALLBACK_API_KEY` | your Groq key | Phase 3 |
 | `LLM_FALLBACK_MODEL` | `llama-3.3-70b-versatile` (or the current free model) | Phase 3 |
 
-Optional plain-text variables (type **Text**): `LIMIT_PER_IP_PER_DAY` (default 40), `LIMIT_GLOBAL_PER_DAY` (default 200), `DEMO_MODE` (`1` = offline demo only).
+Optional, type **Text**: `LIMIT_PER_IP_PER_DAY` (default 40), `LIMIT_GLOBAL_PER_DAY` (default 200), `DEMO_MODE` (`1` = offline demo only).
 
-Secrets are never shown again after saving, are not in the repo and are never sent to the browser.
+Saving a secret applies it at once; no redeploy is needed. Secrets are never shown again, never stored in the repo and never sent to the browser.
+`wrangler.jsonc` has `"keep_vars": true`, so later deploys from GitHub keep these values.
 
-## 5. Redeploy so the settings apply
-Secrets and bindings only apply to **new** deployments.
-Project → **Deployments** → latest deployment → **⋯** → **Retry deployment**.
-(Every later `git push` to the production branch deploys automatically.)
-
-## 6. Check it works
-1. Open `https://<project>.pages.dev` → enter the access code → the status line shows the AI provider and daily uses.
-2. Open `https://<project>.pages.dev/api/probe` (hidden page) → the access code is filled in automatically → **Run probe** → a card per store fills in. Each store uses 1 daily unit (12 per run).
+## 3. Check it works
+1. Open `https://dropship.<your-subdomain>.workers.dev`, enter the access code. The bottom card should show "Günlük kullanım: 0/40". If it says "limitler kapalı" instead, see Troubleshooting.
+2. Open `https://dropship.<your-subdomain>.workers.dev/api/probe` (hidden page). The code is filled in automatically → **Run probe** → one card per store. Each store uses 1 daily unit (12 per run).
 3. Tests: GitHub app → repo → **Actions** → the latest "tests" run should be green.
+
+Every later `git push` to the production branch rebuilds and deploys automatically.
+Build logs: Worker → **Deployments** (or **Builds**) → the build → **View logs**. Runtime logs: Worker → **Observability** / **Logs**.
 
 ## Troubleshooting
 | Symptom | Fix |
 |---|---|
-| "Access code not set" | Step 4 `ACCESS_CODE` missing or shorter than 8 chars, or step 5 not done. |
-| "Daily limits are off" | Step 3 binding missing, or step 5 not done. |
-| Build fails while installing packages | Settings → Variables → add Text variable `SKIP_DEPENDENCY_INSTALL` = `1` (the site needs no packages; they are only for tests). Retry deployment. |
-| An API error you want to see | Project → Deployments → the deployment → **Functions** / **Real-time logs**, then repeat the action on the phone. |
-| Daily limit reached during testing | Raise `LIMIT_PER_IP_PER_DAY`, redeploy; counters also reset at 00:00 UTC (03:00 Turkey time). |
-| Want to start over | Change `ACCESS_CODE` (everyone must re-enter it). |
+| Build fails: name mismatch | The project name in Cloudflare must be `dropship`, the same as `wrangler.jsonc`. |
+| Build fails while creating KV | Create it by hand: **Storage & Databases → KV → Create namespace** `dropship-usage`, copy its **ID**, then on GitHub edit `wrangler.jsonc` and add `"id": "<ID>"` under `"binding": "USAGE_KV"`. The commit redeploys. |
+| "Erişim kodu ayarlanmadı" | `ACCESS_CODE` is missing or shorter than 8 characters (step 2). |
+| "Günlük limitler kapalı" | The KV binding is missing. Check Worker → **Settings → Bindings** for `USAGE_KV`. If it is missing, use the "Build fails while creating KV" fix. |
+| Daily limit reached while testing | Raise `LIMIT_PER_IP_PER_DAY` (Text variable). Counters also reset at 00:00 UTC (03:00 Turkey time). |
+| Need to lock everyone out | Change `ACCESS_CODE`. Everyone must enter the new code. |

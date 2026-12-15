@@ -1,4 +1,4 @@
-# Only for optional local development with `npx wrangler pages dev public`.
+# Only for optional local development with `npm run dev` (wrangler dev).
 # On Cloudflare, set these as encrypted Secrets in the dashboard instead (see DEPLOY.md).
 ACCESS_CODE=change-me-to-12-plus-chars
 LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
