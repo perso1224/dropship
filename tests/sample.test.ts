@@ -142,7 +142,7 @@ async function buildSample() {
     const all = [...facts, ...pf.facts];
     const answers: Record<string, string> = {};
     for (const [k, text] of Object.entries(CHAT[lang])) {
-      const c = checkChat({ on_topic: true, answer: text, facts: [] }, all, pf.names);
+      const c = checkChat({ kind: "report", answer: text, facts: [] }, all, pf.names, lang);
       if (!("value" in c)) throw new Error(`sample chat answer invalid (${lang}.${k}): ${c.errors.join("; ")}`);
       answers[k] = c.value.answer;
     }

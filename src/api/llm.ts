@@ -17,7 +17,7 @@ import { addChatQuestion, addLlmCalls, chatUsed, llmLimit, llmUsed } from "../li
 import { callJson, LlmError, providersFromEnv, type ChatMessage, type JsonCallResult, type Provider, type ProviderName } from "../llm/client";
 import { batchMessages, checkBatch, productForPrompt, PROMPT_VERSION, readProducts, type LlmProductInput, type ProductAnalysis } from "../llm/analyze";
 import { buildFacts, checkSummary, readCounts, summaryMessages, SUMMARY_PROMPT_VERSION } from "../llm/summary";
-import { CHAT_PER_DEVICE_PER_DAY, chatMessages, checkChat, OFF_TOPIC, productFacts, readClaims, readDevice, readQuestion } from "../llm/chat";
+import { CHAT_PER_DEVICE_PER_DAY, chatMessages, checkChat, productFacts, readClaims, readDevice, readQuestion } from "../llm/chat";
 import { cacheGet, cacheKey, cachePut } from "../llm/cache";
 import { SELFTEST_CASES } from "../llm/selftest";
 import { marginContext, type Body as MarginBody } from "./margin";
@@ -145,11 +145,11 @@ export async function llmChat(request: Request, env: Env, deps: LlmDeps = {}): P
   const facts = [...buildFacts(ctx.store, ctx.a, readCounts(body.analysis), lang), ...pf.facts];
   const messages = chatMessages(facts, { names: pf.names, claims: readClaims(body.claims), question }, lang);
   let used: number | null = before;
-  const out = await run(request, env, providersFromEnv(env), null, messages, (raw) => checkChat(raw, facts, pf.names), deps, 900,
+  const out = await run(request, env, providersFromEnv(env), null, messages, (raw) => checkChat(raw, facts, pf.names, lang), deps, 900,
     async () => { used = await addChatQuestion(env.USAGE_KV, device); });
   if (out instanceof Response) return out;
   const v = out.value;
-  return json({ ok: true, estimate: true, onTopic: v.onTopic, answer: v.onTopic ? v.answer : OFF_TOPIC[lang], facts: v.facts, chat: { used, limit }, ...out.meta });
+  return json({ ok: true, estimate: true, kind: v.kind, onTopic: v.onTopic, answer: v.answer, facts: v.facts, chat: { used, limit }, ...out.meta });
 }
 
 export async function llmSelfTest(request: Request, env: Env, deps: LlmDeps = {}): Promise<Response> {
