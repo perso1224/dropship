@@ -37,7 +37,7 @@ const product = ([id, title, price, type, description, images, gtin]: Seed): Pro
   url: `${BASE}/products/${id}`, source: "products_json", kind: "physical",
 });
 
-const gpsr = (o: Partial<Record<string, string>> = {}) => ({
+const gpsr = (o: Record<string, unknown> = {}) => ({
   manufacturer: "missing", manufacturer_address: "missing", eu_responsible_person: "missing", safety_warnings: "missing",
   age_warning: "not_relevant", missing: ["Manufacturer name and address", "EU responsible person"], ...o,
 });
