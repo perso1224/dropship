@@ -19,7 +19,7 @@ const MAX_PRODUCTS = 30;
 const num = (v: unknown, min: number, max: number): number | undefined =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? v : undefined;
 
-interface Body {
+export interface Body {
   currency?: unknown;
   products?: unknown;
   markets?: unknown;
@@ -80,9 +80,19 @@ function rulesInfo(r: MarketRules) {
   };
 }
 
-export async function margin(request: Request, env: Env = {}, deps: { fetchFn?: typeof fetch; fx?: FxInfo } = {}): Promise<Response> {
-  const body = (await readJson(request, 200_000)) as Body | null;
-  if (!body) return apiError("bad_request", "invalid or too large body", 400);
+export interface MarginContext {
+  currency: string;
+  products: MarginInput[];
+  skipped: string[];
+  markets: Market[];
+  a: Assumptions;
+  rules: Record<Market, MarketRules>;
+  fxInfo: FxInfo;
+  store: ReturnType<typeof computeStore>;
+}
+
+/** Parse a margin body (currency, products, markets, assumptions) and run the engine. Shared by /api/margin and the LLM summary. */
+export async function marginContext(body: Body, env: Env, deps: { fetchFn?: typeof fetch; fx?: FxInfo } = {}): Promise<MarginContext | Response> {
   const currency = typeof body.currency === "string" && /^[A-Z]{3}$/.test(body.currency) ? body.currency : null;
   if (!currency) return apiError("currency_missing", "currency (3-letter code) is required", 400);
   if (!Array.isArray(body.products)) return apiError("bad_request", "products missing", 400);
@@ -103,8 +113,8 @@ export async function margin(request: Request, env: Env = {}, deps: { fetchFn?: 
   let a: Assumptions;
   let fxInfo: FxInfo;
   try {
-    // Exchange-rate overrides must apply before defaults are converted into the store currency.
     fxInfo = deps.fx ?? (await getFx({ kv: env.USAGE_KV, fetchFn: deps.fetchFn }));
+    // Exchange-rate overrides must apply before defaults are converted into the store currency.
     const fx: Record<string, number> = { ...fxInfo.rates };
     const fxIn = body.assumptions?.fxPerUsd as Record<string, unknown> | undefined;
     if (fxIn && typeof fxIn === "object") for (const [k, v] of Object.entries(fxIn)) {
@@ -121,8 +131,15 @@ export async function margin(request: Request, env: Env = {}, deps: { fetchFn?: 
   if (typeof vatCountry === "string" && RULES.EU.vat_rates_by_country?.[vatCountry] !== undefined) {
     rules = { ...RULES, EU: withVatCountry(RULES.EU, vatCountry) };
   }
+  return { currency, products, skipped, markets, a, rules, fxInfo, store: computeStore(products, markets, rules, a) };
+}
 
-  const store = computeStore(products, markets, rules, a);
+export async function margin(request: Request, env: Env = {}, deps: { fetchFn?: typeof fetch; fx?: FxInfo } = {}): Promise<Response> {
+  const body = (await readJson(request, 200_000)) as Body | null;
+  if (!body) return apiError("bad_request", "invalid or too large body", 400);
+  const ctx = await marginContext(body, env, deps);
+  if (ctx instanceof Response) return ctx;
+  const { currency, products, skipped, markets, a, rules, fxInfo, store } = ctx;
   const sens = (Array.isArray(body.sensitivity) ? body.sensitivity : [1.5, 2, 2.5, 3, 4])
     .map((x) => num(x, 1.01, 20)).filter((x): x is number => x !== undefined).slice(0, 10);
 

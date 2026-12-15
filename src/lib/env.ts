@@ -11,6 +11,8 @@ export interface Env {
   /** Plain vars (optional), defaults in limits.ts. */
   LIMIT_PER_IP_PER_DAY?: string;
   LIMIT_GLOBAL_PER_DAY?: string;
+  /** Plain var (optional): max LLM calls per day for the whole app (default 100). */
+  LIMIT_LLM_PER_DAY?: string;
   /** LLM provider secrets (OpenAI-compatible chat completions). Used from Phase 3. */
   LLM_BASE_URL?: string;
   LLM_API_KEY?: string;

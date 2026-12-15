@@ -21,6 +21,11 @@ src/api/                route handlers
   csv.ts                POST /api/ingest/csv     products grouped from a Shopify CSV by the browser (1 usage unit)
   storeinfo.ts          POST /api/store-info     home page + shipping/refund policies
   margin.ts             POST /api/margin         margin engine on the phone's products (no fetch, no usage unit)
+  llm.ts                POST /api/llm/analyze    bucket + risky claims + GPSR for ≤5 products (1 unit per LLM request, cached)
+                        POST /api/llm/summary    top 3 problems from engine numbers (1 unit, cached)
+                        POST /api/llm/selftest   5 synthetic products on one provider (1 unit)
+  llmtestpage.ts        GET  /api/llm/test       hidden LLM self-test page (no data, asks for the code)
+src/llm/                OpenAI-compatible client with fallback, JSON-schema validator, prompts, Cache API cache
 src/margin/             margin engine: pure functions in integer cents, rules loader/validator, store summaries
 config/rules/*.json     duty/VAT rules per market (source, checked_on, confidence)
 config/defaults.json    default assumptions (markup, shipping, CAC, fees, exchange rates)
@@ -34,7 +39,7 @@ tests/                  Vitest unit tests (run in GitHub Actions)
 ## Secrets and settings
 - In `wrangler.jsonc` (repo): Worker name, static assets, KV binding `USAGE_KV`.
 - In the Cloudflare dashboard (never in the repo): secrets `ACCESS_CODE` (required), `LLM_BASE_URL`, `LLM_API_KEY`,
-  `LLM_MODEL`, `LLM_FALLBACK_*`; optional plain vars `LIMIT_PER_IP_PER_DAY`, `LIMIT_GLOBAL_PER_DAY`, `DEMO_MODE`.
+  `LLM_MODEL`, `LLM_FALLBACK_*`; optional plain vars `LIMIT_PER_IP_PER_DAY`, `LIMIT_GLOBAL_PER_DAY`, `LIMIT_LLM_PER_DAY`, `DEMO_MODE`.
   `keep_vars: true` keeps them across deploys. Details in DEPLOY.md.
 
 ## Tests

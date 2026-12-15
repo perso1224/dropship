@@ -12,6 +12,8 @@ import { ingestPages } from "./api/pages";
 import { ingestCsvRoute } from "./api/csv";
 import { storeInfo } from "./api/storeinfo";
 import { margin } from "./api/margin";
+import { llmAnalyze, llmSelfTest, llmSummary } from "./api/llm";
+import { llmTestPage } from "./api/llmtestpage";
 
 type Handler = (request: Request, env: Env) => Promise<Response> | Response;
 
@@ -25,11 +27,15 @@ export const ROUTES: Record<string, Handler> = {
   "POST /api/ingest/csv": ingestCsvRoute,
   "POST /api/store-info": storeInfo,
   "POST /api/margin": margin,
+  "POST /api/llm/analyze": llmAnalyze,
+  "POST /api/llm/summary": llmSummary,
+  "POST /api/llm/selftest": llmSelfTest,
 };
 
 /** Served without the access code: a page that contains no data and asks for the code. */
 const PUBLIC_ROUTES: Record<string, Handler> = {
   "GET /api/probe": probePage,
+  "GET /api/llm/test": llmTestPage,
 };
 
 export async function handleApi(request: Request, env: Env): Promise<Response> {

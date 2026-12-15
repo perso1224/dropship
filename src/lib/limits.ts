@@ -127,3 +127,31 @@ export async function consume(
   }
   return out;
 }
+
+/** Daily LLM call counter (one global key). Shown in the UI; also a hard daily cap on LLM calls. */
+export const DEFAULT_LLM_PER_DAY = 100;
+
+export function llmLimit(env: { LIMIT_LLM_PER_DAY?: string }): number {
+  const x = Number.parseInt(env.LIMIT_LLM_PER_DAY ?? "", 10);
+  return Number.isFinite(x) && x > 0 ? x : DEFAULT_LLM_PER_DAY;
+}
+
+const llmKey = (now: Date) => `llm:${utcDay(now)}`;
+
+export async function llmUsed(kv: KV | undefined, now = new Date()): Promise<number | null> {
+  if (!kv) return null;
+  try {
+    return Number((await kv.get(llmKey(now))) ?? 0);
+  } catch {
+    return null;
+  }
+}
+
+/** Add `calls` to today's LLM counter. Never throws; returns the new total or null. */
+export async function addLlmCalls(kv: KV | undefined, calls: number, now = new Date(), retryMs = KV_RETRY_MS): Promise<number | null> {
+  if (!kv || calls <= 0) return null;
+  const used = (await llmUsed(kv, now)) ?? 0;
+  const err = await putWithRetry(kv, llmKey(now), String(used + calls), retryMs);
+  if (err) console.error("llm counter", err);
+  return used + calls;
+}

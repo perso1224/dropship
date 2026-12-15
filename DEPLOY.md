@@ -36,27 +36,56 @@ Tip: the Cloudflare dashboard is easier in landscape or with the browser's **Des
    Opening it now shows the code screen, but no code works until step 2.
 
 ## 2. Add secrets
-Worker `dropship` → **Settings** → **Variables and Secrets** → **Add**. For each one choose type **Secret**:
-
-| Name | Value | Needed from |
-|---|---|---|
-| `ACCESS_CODE` | your access code (12+ chars) | now |
-| `LLM_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai/` | Phase 3 |
-| `LLM_API_KEY` | your Gemini key | Phase 3 |
-| `LLM_MODEL` | `gemini-2.5-flash` (or the current free Flash model) | Phase 3 |
-| `LLM_FALLBACK_BASE_URL` | `https://api.groq.com/openai/v1` | Phase 3 |
-| `LLM_FALLBACK_API_KEY` | your Groq key | Phase 3 |
-| `LLM_FALLBACK_MODEL` | `llama-3.3-70b-versatile` (or the current free model) | Phase 3 |
-
-Optional, type **Text**: `LIMIT_PER_IP_PER_DAY` (default 40), `LIMIT_GLOBAL_PER_DAY` (default 200), `DEMO_MODE` (`1` = offline demo only).
-
-Saving a secret applies it at once; no redeploy is needed. Secrets are never shown again, never stored in the repo and never sent to the browser.
+Where: Cloudflare dashboard → **Workers & Pages** → `dropship` → **Settings** → **Variables and Secrets** → **+ Add**.
+For every row below: **Type = Secret**, **Variable name** exactly as written (capital letters, underscores), **Value**, then **Deploy** / **Save**.
+Saving applies at once; no redeploy is needed. A secret is never shown again, never in the repo and never sent to the browser.
 `wrangler.jsonc` has `"keep_vars": true`, so later deploys from GitHub keep these values.
+
+### 2a. Access code (required)
+| Variable name | Value |
+|---|---|
+| `ACCESS_CODE` | your access code, 12+ random characters (letters and digits) |
+
+### 2b. LLM — Gemini (primary, needed for Phase 3)
+**Get the key on the phone:**
+1. Open **aistudio.google.com** in the phone browser and sign in with a Google account.
+2. Tap the menu → **Get API key** → **Create API key** (accept the terms, pick or create a project).
+3. Tap **Copy** next to the new key. It is a long text that starts with `AIza`. Do not paste it anywhere except Cloudflare.
+
+**Add these 3 secrets (all three are needed; with one missing the LLM is "not configured"):**
+| Variable name | Value | Note |
+|---|---|---|
+| `LLM_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | Gemini's OpenAI-compatible address. Checked 2026-12-15: it answers and asks for a key. Without `/chat/completions` at the end. |
+| `LLM_API_KEY` | the key you copied (`AIza…`) | |
+| `LLM_MODEL` | `gemini-2.5-flash` | Model name not verified from here (needs a key). If the test says HTTP 404 or "model not found", open the model list in AI Studio and use the exact name of a current free **Flash** model. If answers get "cut off", try `gemini-2.5-flash-lite`. |
+
+Tips for typing on the phone: paste values with no space or line break before or after; check that auto-capitalisation did not change the first letter.
+
+### 2c. LLM — Groq (fallback, optional, add later)
+Leave these out for now. The app runs with Gemini alone; when Gemini is rate-limited the report then shows the error instead of switching.
+When you have a Groq key (console.groq.com → **API Keys** → **Create API Key**, starts with `gsk_`), add the same three secrets with the `FALLBACK` names:
+
+| Variable name | Value |
+|---|---|
+| `LLM_FALLBACK_BASE_URL` | `https://api.groq.com/openai/v1` |
+| `LLM_FALLBACK_API_KEY` | your Groq key (`gsk_…`) |
+| `LLM_FALLBACK_MODEL` | `llama-3.3-70b-versatile` (not verified; if the test says "model not found", pick a current model from the Groq console) |
+
+### 2d. Optional plain settings (Type = **Text**, not Secret)
+`LIMIT_PER_IP_PER_DAY` (default 40), `LIMIT_GLOBAL_PER_DAY` (default 200), `LIMIT_LLM_PER_DAY` (default 100 LLM calls a day for the whole app), `DEMO_MODE` (`1` = offline demo only).
+
+### 2e. Check the LLM from the phone
+1. Open `https://dropship.<your-subdomain>.workers.dev/api/llm/test` (hidden page; the access code is filled in if you used the app on this phone).
+2. Tap **Ana sağlayıcıyı test et**. Wait 10–40 s.
+3. Success: a green **"Geçerli JSON, şemaya uygun"** line, provider `primary` with the model name, and 5 product cards (most with ✔ next to the bucket). Each run uses 1 daily unit.
+4. Failure: the card shows the code and the reason (see Troubleshooting below). Send Claude a screenshot.
+5. **Yedek sağlayıcıyı test et** says "not configured" until 2c is done; that is expected.
 
 ## 3. Check it works
 1. Open `https://dropship.<your-subdomain>.workers.dev`, enter the access code. The bottom card should show "Günlük kullanım: 0/40". If it says "limitler kapalı" instead, see Troubleshooting.
 2. Open `https://dropship.<your-subdomain>.workers.dev/api/probe` (hidden page). The code is filled in automatically → **Run probe** → one card per store. A run uses 1 daily unit per store, taken once when the run starts (20 for the default list; the default per-IP limit of 40 allows 2 runs a day).
-3. Tests: GitHub app → repo → **Actions** → the latest "tests" run should be green.
+3. LLM: see step 2e.
+4. Tests: GitHub app → repo → **Actions** → the latest "tests" run should be green.
 
 Every later `git push` to the production branch rebuilds and deploys automatically.
 Build logs: Worker → **Deployments** (or **Builds**) → the build → **View logs**. Runtime logs: Worker → **Observability** / **Logs**.
@@ -70,5 +99,10 @@ Build logs: Worker → **Deployments** (or **Builds**) → the build → **View 
 | "Günlük limitler kapalı" | The KV binding is missing. Check Worker → **Settings → Bindings** for `USAGE_KV`. If it is missing, use the "Build fails while creating KV" fix. |
 | "Kullanım sayacı sorunu" / storage error | KV refused a write (too many writes at once, or the free daily write quota is used up). The request still runs; counts may be low for that day. If it repeats every day, tell Claude. |
 | Report says "Canlı kur alınamadı" | The free exchange-rate APIs (open.er-api.com, then api.frankfurter.dev, listed in `config/defaults.json` → `fx_live`) did not answer. The report uses the fallback rates in `config/defaults.json` and retries after 10 minutes. Live rates are cached for 24 h in the same KV namespace (key `fx:usd:v1`, one write a day). No key or secret is needed. |
+| LLM test: "key refused" (llm_auth), or HTTP 400 "API key not valid" | The `*_API_KEY` secret is wrong, has a space, or is for another provider. Delete it and add it again (Secret type). Gemini reports a bad key as HTTP 400; the app shows it as "key refused". |
+| LLM test: "llm_not_configured" | One of the three `LLM_*` secrets is missing or misspelled, or `LLM_BASE_URL` does not start with `https://`. |
+| LLM test: "HTTP 404" | `*_BASE_URL` or `*_MODEL` is wrong. The app calls `<BASE_URL>/chat/completions`, so the base URL must end before `/chat/completions`. |
+| LLM test: "rate limited" | The provider's free quota is used up for now. The report switches to the fallback automatically; the test page tests one provider only. |
+| "Bugünkü LLM çağrı sınırı" | `LIMIT_LLM_PER_DAY` reached (counter resets 00:00 UTC). Raise it as a Text variable if the provider's free quota allows. |
 | Daily limit reached while testing | Raise `LIMIT_PER_IP_PER_DAY` (Text variable). Counters also reset at 00:00 UTC (03:00 Turkey time). |
 | Need to lock everyone out | Change `ACCESS_CODE`. Everyone must enter the new code. |
