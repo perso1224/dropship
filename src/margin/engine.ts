@@ -18,6 +18,13 @@
 import { convert, roundCents } from "./money";
 import type { Assumptions, Cents, DutyMode, Light, Market, MarginInput, MarginResult, MarketRules } from "./types";
 
+/**
+ * Below this margin after CAC (−100 %: losing more than the whole net revenue per sale) the
+ * default assumptions probably do not fit the product (e.g. a very cheap add-on item where
+ * shipping and ad cost per order exceed its price). The result gets a note instead of being hidden.
+ */
+export const EXTREME_MARGIN = -1;
+
 export function trafficLight(margin: number | null, greenAbove = 0.15, redBelow = 0): Light {
   if (margin === null) return "red";
   if (margin > greenAbove) return "green";
@@ -95,6 +102,7 @@ export function computeMargin(p: MarginInput, market: Market, rules: MarketRules
   const profitBeforeAds = net - productCost - m.shipping - duty - paymentFee - fees.total - refundAllowance;
   const profitAfterCac = profitBeforeAds - m.cac;
   const marginAfterCac = net > 0 ? profitAfterCac / net : null;
+  if (marginAfterCac !== null && marginAfterCac < EXTREME_MARGIN) notes.push("assumptions_may_not_fit");
 
   return {
     market,

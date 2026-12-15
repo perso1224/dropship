@@ -47,7 +47,16 @@ export interface ChatOptions {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
   maxTokens?: number;
+  /** Wait before the one retry on HTTP 429 / 5xx when there is no Retry-After (default 2 s). */
+  retryWaitMs?: number;
+  /** Longest wait honoured from Retry-After (default 5 s). */
+  maxRetryWaitMs?: number;
+  /** Counts HTTP requests actually sent (for the daily LLM counter). */
+  stats?: { sent: number };
 }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const RETRYABLE = (status: number) => status === 429 || status >= 500;
 
 const redact = (s: string, p: Provider) => (p.apiKey ? s.split(p.apiKey).join("[key]") : s).slice(0, 200);
 
@@ -73,6 +82,7 @@ export async function chatOnce(p: Provider, messages: ChatMessage[], o: ChatOpti
   const send = async (jsonMode: boolean): Promise<Response> => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), o.timeoutMs ?? 25_000);
+    if (o.stats) o.stats.sent++;
     try {
       return await fetchFn(url, {
         method: "POST",
@@ -94,15 +104,24 @@ export async function chatOnce(p: Provider, messages: ChatMessage[], o: ChatOpti
     }
   };
 
-  let res = await send(true);
+  let jsonMode = true;
+  let res = await send(jsonMode);
   if (res.status === 400) {
     const t = await res.text().catch(() => "");
-    if (/response_format|json_object|json mode/i.test(t)) res = await send(false);
+    if (/response_format|json_object|json mode/i.test(t)) res = await send((jsonMode = false));
     // Gemini answers a bad or missing key with HTTP 400 instead of 401.
     else if (/api[_ ]?key|authorization header/i.test(t)) throw new LlmError("auth", `${p.name}: key refused (HTTP 400)`, 400);
     else throw new LlmError("http", `${p.name}: HTTP 400 ${redact(t, p)}`, 400);
   }
-  if (res.status === 429) throw new LlmError("rate_limited", `${p.name}: rate limited (HTTP 429)`, 429);
+  if (RETRYABLE(res.status)) {
+    // Free tiers often answer 429 (quota per minute) or 503 (model overloaded) for a moment: wait once and retry.
+    const ra = Number.parseFloat(res.headers.get("Retry-After") ?? "");
+    const wait = Number.isFinite(ra) && ra >= 0 ? Math.min(ra * 1000, o.maxRetryWaitMs ?? 5000) : (o.retryWaitMs ?? 2000);
+    await res.body?.cancel().catch(() => {});
+    await sleep(wait);
+    res = await send(jsonMode);
+  }
+  if (res.status === 429) throw new LlmError("rate_limited", `${p.name}: rate limited (HTTP 429) ${redact(await res.text().catch(() => ""), p)}`.trim(), 429);
   if (res.status === 401 || res.status === 403) throw new LlmError("auth", `${p.name}: key refused (HTTP ${res.status})`, res.status);
   if (!res.ok) throw new LlmError("http", `${p.name}: HTTP ${res.status} ${redact(await res.text().catch(() => ""), p)}`, res.status);
 
@@ -142,15 +161,15 @@ export async function callJson<T>(
 ): Promise<JsonCallResult<T>> {
   if (!providers.length) throw new LlmError("not_configured", "No LLM provider is configured (LLM_* secrets).");
   const notices: string[] = [];
-  let calls = 0;
+  const stats = { sent: 0 };
+  const opts: ChatOptions = { ...o, stats };
   let last: LlmError | null = null;
   for (const p of providers) {
     let convo = messages;
     for (let attempt = 0; attempt < 2; attempt++) {
-      calls++;
       let content: string;
       try {
-        content = await chatOnce(p, convo, o);
+        content = await chatOnce(p, convo, opts);
       } catch (e) {
         last = e instanceof LlmError ? e : new LlmError("network", String(e));
         notices.push(last.message);
@@ -159,7 +178,7 @@ export async function callJson<T>(
       let errors: string[];
       try {
         const r = check(extractJson(content));
-        if ("value" in r) return { data: r.value, provider: p.name, model: p.model, calls, notices, fellBack: p.name !== providers[0].name };
+        if ("value" in r) return { data: r.value, provider: p.name, model: p.model, calls: stats.sent, notices, fellBack: p.name !== providers[0].name };
         errors = r.errors;
       } catch (e) {
         errors = [e instanceof Error ? e.message : String(e)];
@@ -174,7 +193,7 @@ export async function callJson<T>(
     }
   }
   const err = last ?? new LlmError("bad_response", "no answer");
-  err.calls = calls;
+  err.calls = stats.sent;
   if (notices.length > 1) err.message = notices.join(" | ").slice(0, 600);
   throw err;
 }

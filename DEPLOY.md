@@ -103,6 +103,7 @@ Build logs: Worker → **Deployments** (or **Builds**) → the build → **View 
 | LLM test: "llm_not_configured" | One of the three `LLM_*` secrets is missing or misspelled, or `LLM_BASE_URL` does not start with `https://`. |
 | LLM test: "HTTP 404" | `*_BASE_URL` or `*_MODEL` is wrong. The app calls `<BASE_URL>/chat/completions`, so the base URL must end before `/chat/completions`. |
 | LLM test: "rate limited" | The provider's free quota is used up for now. The report switches to the fallback automatically; the test page tests one provider only. |
+| Report: "Grup x/y incelenemedi … [HTTP 503]" or "[HTTP 429]" | The provider was busy (503 overloaded) or over its per-minute quota (429). The Worker already waits and retries once, and the phone waits 4–8 s and retries the batch once more. If it still fails, the products of that batch count as "general goods" and the problems list is rule-based. Wait a minute and run the report again; the line under the message shows the provider's own words. |
 | "Bugünkü LLM çağrı sınırı" | `LIMIT_LLM_PER_DAY` reached (counter resets 00:00 UTC). Raise it as a Text variable if the provider's free quota allows. |
 | Daily limit reached while testing | Raise `LIMIT_PER_IP_PER_DAY` (Text variable). Counters also reset at 00:00 UTC (03:00 Turkey time). |
 | Need to lock everyone out | Change `ACCESS_CODE`. Everyone must enter the new code. |

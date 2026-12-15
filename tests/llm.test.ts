@@ -15,7 +15,7 @@ import { MemKV } from "./helpers";
 const P1: Provider = { name: "primary", baseUrl: "https://llm-one.test/v1/", apiKey: "sk-primary-SECRET", model: "m1" };
 const P2: Provider = { name: "fallback", baseUrl: "https://llm-two.test/openai/v1", apiKey: "sk-fallback-SECRET", model: "m2" };
 
-type Reply = { status?: number; content?: string; finish?: string; body?: string };
+type Reply = { status?: number; content?: string; finish?: string; body?: string; headers?: Record<string, string> };
 /** Fake chat endpoint: answers from a queue per host, records requests. */
 function fakeLlm(queues: Record<string, Reply[]>) {
   const calls: { url: string; headers: Record<string, string>; body: any }[] = [];
@@ -26,7 +26,7 @@ function fakeLlm(queues: Record<string, Reply[]>) {
     const host = new URL(url).host;
     if (!queues[host]) return new Response("not found", { status: 404 });
     const r = queues[host].shift() ?? { status: 500, body: "queue empty" };
-    if (r.body !== undefined || (r.status && r.status !== 200)) return new Response(r.body ?? "", { status: r.status ?? 200 });
+    if (r.body !== undefined || (r.status && r.status !== 200)) return new Response(r.body ?? "", { status: r.status ?? 200, headers: r.headers });
     return Response.json({ choices: [{ message: { content: r.content }, finish_reason: r.finish ?? "stop" }] });
   }) as typeof fetch;
   return { impl, calls };
@@ -95,16 +95,27 @@ describe("chat client", () => {
   });
 
   it("classifies errors and never echoes the key", async () => {
-    const rate = fakeLlm({ "llm-one.test": [{ status: 429, body: "slow down" }] });
-    await expect(chatOnce(P1, [], { fetchFn: rate.impl })).rejects.toMatchObject({ code: "rate_limited" });
-    const leak = fakeLlm({ "llm-one.test": [{ status: 500, body: "bad key sk-primary-SECRET" }] });
-    const e = (await chatOnce(P1, [], { fetchFn: leak.impl }).catch((x) => x)) as LlmError;
+    const rate = fakeLlm({ "llm-one.test": [{ status: 429, body: "slow down" }, { status: 429, body: "quota exhausted" }] });
+    await expect(chatOnce(P1, [], { fetchFn: rate.impl, retryWaitMs: 0 })).rejects.toMatchObject({ code: "rate_limited", status: 429, message: expect.stringContaining("quota exhausted") });
+    const leak = fakeLlm({ "llm-one.test": [{ status: 500, body: "x" }, { status: 500, body: "bad key sk-primary-SECRET" }] });
+    const e = (await chatOnce(P1, [], { fetchFn: leak.impl, retryWaitMs: 0 }).catch((x) => x)) as LlmError;
     expect(e.code).toBe("http");
     expect(e.message).not.toContain("SECRET");
     const gemini = fakeLlm({ "llm-one.test": [{ status: 400, body: '[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]' }] });
     await expect(chatOnce(P1, [], { fetchFn: gemini.impl })).rejects.toMatchObject({ code: "auth" });
     const cut = fakeLlm({ "llm-one.test": [{ content: '{"a":', finish: "length" }] });
     await expect(chatOnce(P1, [], { fetchFn: cut.impl })).rejects.toMatchObject({ code: "bad_response" });
+  });
+
+  it("waits and retries once on 429 / 503, honouring a short Retry-After", async () => {
+    const f = fakeLlm({ "llm-one.test": [{ status: 503, body: "overloaded" }, { content: "{}" }] });
+    const stats = { sent: 0 };
+    expect(await chatOnce(P1, [], { fetchFn: f.impl, retryWaitMs: 0, stats })).toBe("{}");
+    expect(stats.sent).toBe(2);
+    const g = fakeLlm({ "llm-one.test": [{ status: 429, body: "", headers: { "Retry-After": "0" } }, { content: "{}" }] });
+    const t0 = Date.now();
+    expect(await chatOnce(P1, [], { fetchFn: g.impl })).toBe("{}");
+    expect(Date.now() - t0).toBeLessThan(1000);
   });
 
   it("repairs an invalid answer once on the same provider", async () => {
@@ -115,17 +126,17 @@ describe("chat client", () => {
   });
 
   it("falls back to the second provider and says why", async () => {
-    const f = fakeLlm({ "llm-one.test": [{ status: 429, body: "quota" }], "llm-two.test": [{ content: goodBatch() }] });
-    const r = await callJson([P1, P2], batchMessages(products, "tr"), (raw) => checkBatch(raw, products), { fetchFn: f.impl });
-    expect(r).toMatchObject({ provider: "fallback", model: "m2", fellBack: true, calls: 2 });
+    const f = fakeLlm({ "llm-one.test": [{ status: 429, body: "quota" }, { status: 429, body: "quota" }], "llm-two.test": [{ content: goodBatch() }] });
+    const r = await callJson([P1, P2], batchMessages(products, "tr"), (raw) => checkBatch(raw, products), { fetchFn: f.impl, retryWaitMs: 0 });
+    expect(r).toMatchObject({ provider: "fallback", model: "m2", fellBack: true, calls: 3 });
     expect(r.notices[0]).toMatch(/primary: rate limited/);
   });
 
   it("fails with every reason when all providers fail", async () => {
-    const f = fakeLlm({ "llm-one.test": [{ status: 503, body: "down" }], "llm-two.test": [{ content: "nope" }, { content: "still nope" }] });
-    const e = (await callJson([P1, P2], [], () => ({ errors: ["x"] }), { fetchFn: f.impl }).catch((x) => x)) as LlmError;
+    const f = fakeLlm({ "llm-one.test": [{ status: 503, body: "down" }, { status: 503, body: "down" }], "llm-two.test": [{ content: "nope" }, { content: "still nope" }] });
+    const e = (await callJson([P1, P2], [], () => ({ errors: ["x"] }), { fetchFn: f.impl, retryWaitMs: 0 }).catch((x) => x)) as LlmError;
     expect(e).toBeInstanceOf(LlmError);
-    expect(e.calls).toBe(3);
+    expect(e.calls).toBe(4);
     expect(e.message).toMatch(/primary: HTTP 503.*fallback: invalid answer \(answer contains no JSON/);
   });
 });
@@ -235,11 +246,12 @@ describe("LLM API routes", () => {
   });
 
   it("reports a provider failure with the reason", async () => {
-    vi.stubGlobal("fetch", fakeLlm({ "llm-one.test": [{ status: 429, body: "" }], "llm-two.test": [{ status: 401, body: "" }] }).impl);
+    const busy = { status: 429, body: "", headers: { "Retry-After": "0" } };
+    vi.stubGlobal("fetch", fakeLlm({ "llm-one.test": [busy, busy], "llm-two.test": [{ status: 401, body: "" }] }).impl);
     const r = await post("/api/llm/analyze", { ticket: await ticket(), products }, env());
     const j = (await r.json()) as any;
     expect(r.status).toBe(502);
-    expect(j.error.code).toBe("llm_auth");
+    expect(j.error).toMatchObject({ code: "llm_auth", httpStatus: 401, calls: 3 });
     expect(j.error.message).toMatch(/primary: rate limited .*fallback: key refused/);
   });
 

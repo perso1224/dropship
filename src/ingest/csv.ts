@@ -3,7 +3,7 @@
  * The phone parses the CSV file into rows (public/csv.js, so large files never hit the
  * Function's CPU limit) and sends grouped raw products; this module validates and normalises them.
  */
-import { DESCRIPTION_MAX, parsePrice, selectProducts, type Product } from "./product";
+import { DESCRIPTION_MAX, classifyKind, parsePrice, selectProducts, splitPhysical, type Product } from "./product";
 import { htmlToText } from "../lib/html";
 
 /** One product as sent by the browser after grouping CSV rows by Handle. */
@@ -16,9 +16,11 @@ export interface CsvRawProduct {
   category?: string;
   tags?: string;
   options?: { name: string; values: string[] }[];
-  variants?: { price?: string; compareAt?: string; sku?: string; barcode?: string }[];
+  variants?: { price?: string; compareAt?: string; sku?: string; barcode?: string; requiresShipping?: string }[];
   images?: number;
   status?: string;
+  /** CSV "Gift Card" column ("true"/"false"). */
+  giftCard?: string;
 }
 
 export const CSV_MAX_PRODUCTS_IN = 400;
@@ -44,6 +46,7 @@ export function validateCsvPayload(body: unknown): CsvRawProduct[] | string {
       category: s(o.category),
       tags: s(o.tags, 1000),
       status: s(o.status, 20),
+      giftCard: s(o.giftCard, 10),
       images: typeof o.images === "number" ? Math.max(0, Math.min(100, Math.floor(o.images))) : 0,
       options: Array.isArray(o.options)
         ? (o.options as Record<string, unknown>[]).slice(0, 3).map((op) => ({
@@ -54,6 +57,7 @@ export function validateCsvPayload(body: unknown): CsvRawProduct[] | string {
       variants: Array.isArray(o.variants)
         ? (o.variants as Record<string, unknown>[]).slice(0, 100).map((v) => ({
             price: s(v?.price, 30), compareAt: s(v?.compareAt, 30), sku: s(v?.sku, 80), barcode: s(v?.barcode, 40),
+            requiresShipping: s(v?.requiresShipping, 10),
           }))
         : [],
     });
@@ -68,6 +72,9 @@ export function fromCsv(raw: CsvRawProduct, currency: string | null): Product {
   const cmp = cmps.length ? Math.max(...cmps) : null;
   const desc = htmlToText(raw.bodyHtml ?? "");
   const first = raw.variants?.[0];
+  const tags = (raw.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 40);
+  const productType = raw.type || raw.category || null;
+  const ship = (raw.variants ?? []).map((v) => (v.requiresShipping ?? "").toLowerCase()).filter((x) => x === "true" || x === "false");
   return {
     id: raw.handle,
     title: raw.title || raw.handle,
@@ -77,8 +84,8 @@ export function fromCsv(raw: CsvRawProduct, currency: string | null): Product {
     priceMax: prices.length ? Math.max(...prices) : null,
     compareAtPrice: cmp !== null && price !== null && cmp > price ? cmp : null,
     currency,
-    tags: (raw.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 40),
-    productType: raw.type || raw.category || null,
+    tags,
+    productType,
     vendor: raw.vendor || null,
     imagesCount: raw.images ?? 0,
     variantsCount: raw.variants?.length ?? 0,
@@ -87,11 +94,12 @@ export function fromCsv(raw: CsvRawProduct, currency: string | null): Product {
     sku: first?.sku || null,
     url: null,
     source: "csv",
+    kind: classifyKind({ title: raw.title || raw.handle, productType, tags, requiresShipping: ship.length ? ship.includes("true") : null, giftCard: (raw.giftCard ?? "").toLowerCase() === "true" }),
   };
 }
 
 export function ingestCsv(raws: CsvRawProduct[], currency: string | null, max = 15) {
   const active = raws.filter((r) => !r.status || r.status.toLowerCase() !== "archived");
-  const all = active.map((r) => fromCsv(r, currency));
-  return { totalFound: all.length, products: selectProducts(all, max) };
+  const { physical, excluded } = splitPhysical(active.map((r) => fromCsv(r, currency)));
+  return { totalFound: physical.length + excluded.length, products: selectProducts(physical, max), excluded: excluded.slice(0, 30).map((p) => ({ ...p, description: "" })), excludedCount: excluded.length };
 }

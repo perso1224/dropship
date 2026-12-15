@@ -8,7 +8,7 @@
 import { Fetcher, isOk, BudgetExhausted } from "../lib/fetcher";
 import { findLdProduct, sitemapLocs } from "../lib/html";
 import { classify, classifyJson, failCheck, okCheck, NOT_TRIED, type Check } from "../lib/reasons";
-import { fromJsonLd, fromProductsJson, selectProducts, type Product } from "./product";
+import { fromJsonLd, fromProductsJson, selectProducts, splitPhysical, type Product } from "./product";
 
 export const MAX_PRODUCTS = 15;
 export const PAGES_PER_CALL = 5;
@@ -38,6 +38,9 @@ export interface CatalogResult {
   shopify: boolean | null;
   products: Product[];
   totalFound: number;
+  /** Gift cards and digital products found in the catalog: listed, not analysed. */
+  excluded: Product[];
+  excludedCount: number;
   currency: string | null;
   currencySource: "jsonld" | "page" | null;
   jsonLdSample: JsonLdSample | null;
@@ -119,7 +122,7 @@ export async function findProductUrls(base: string, f: Fetcher): Promise<Sitemap
 
 export async function ingestCatalog(inputBase: string, f: Fetcher): Promise<CatalogResult> {
   const res: CatalogResult = {
-    route: "none", base: inputBase, shopify: null, products: [], totalFound: 0, currency: null, currencySource: null,
+    route: "none", base: inputBase, shopify: null, products: [], totalFound: 0, excluded: [], excludedCount: 0, currency: null, currencySource: null,
     jsonLdSample: null, pendingUrls: [], attempts: [], jsonLdCheck: NOT_TRIED, warnings: [],
   };
   const seen = (shopify: boolean, status: number) => {
@@ -154,7 +157,10 @@ export async function ingestCatalog(inputBase: string, f: Fetcher): Promise<Cata
       res.route = "products_json";
       res.shopify = true;
       res.totalFound = all.length;
-      res.products = selectProducts(all, MAX_PRODUCTS);
+      const { physical, excluded } = splitPhysical(all);
+      res.products = selectProducts(physical, MAX_PRODUCTS);
+      res.excluded = excluded.slice(0, 30).map((p) => ({ ...p, description: "" }));
+      res.excludedCount = excluded.length;
       if (raw.length >= 100) res.warnings.push("catalog_sampled");
       // One product page: currency + JSON-LD sample for the readiness score.
       const sampleUrl = res.products.find((p) => p.url)?.url;

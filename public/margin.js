@@ -110,6 +110,7 @@ export function createMargin({ api, t, esc, onChange }) {
           <div>${t("v_margin")}: <strong>${pct(s.medianMargin)}</strong></div>
           <div>${t("v_cac")}: <strong>${money(s.medianBreakEvenCac, currency)}</strong></div>
           <div class="muted">${DOT.green} ${s.counts.green} · ${DOT.yellow} ${s.counts.yellow} · ${DOT.red} ${s.counts.red}</div>
+          ${s.extreme ? `<div class="warn small">⚠ ${esc(t("extreme_n").replace("{n}", s.extreme))}</div>` : ""}
         </div>`).join("")}</div>
       <p class="muted">${t("verdict_help")}</p>
       ${r.skipped.length ? `<p class="warn">${esc(t("skipped_no_price").replace("{n}", r.skipped.length))}</p>` : ""}
@@ -122,8 +123,12 @@ export function createMargin({ api, t, esc, onChange }) {
     return `<div class="mlines">${Object.entries(p.byMarket).map(([m, x]) => `
       <div class="mline"><span>${DOT[x.light]} ${t(`market_${m}`)}</span>
       <span>${t("m_margin")} <strong>${pct(x.marginAfterCac)}</strong> · ${t("m_cac")} <strong>${money(x.breakEvenCac, currency)}</strong></span></div>`).join("")}
+      ${extremeNote(p)}
       <details class="small"><summary>${t("m_breakdown")}</summary>${breakdown(p, currency)}</details></div>`;
   }
+
+  const isExtreme = (p) => Object.values(p?.byMarket || {}).some((x) => x.notes?.includes("assumptions_may_not_fit"));
+  const extremeNote = (p) => (isExtreme(p) ? `<div class="warn small">⚠ ${t("extreme_note")}</div>` : "");
 
   function breakdown(p, currency) {
     const rows = ["grossPrice", "vat", "netRevenue", "productCost", "shipping", "duty", "paymentFee", "otherFees", "refundAllowance", "profitBeforeAds", "cac", "profitAfterCac"];
@@ -167,7 +172,7 @@ export function createMargin({ api, t, esc, onChange }) {
     const p = st.result?.products.find((x) => x.id === id);
     return markets.map((m) => {
       const x = p?.byMarket[m];
-      return x ? `<td class="c-${x.light}">${DOT[x.light]} ${pct(x.marginAfterCac)}</td><td>${money(x.breakEvenCac, currency)}</td>` : "<td>–</td><td>–</td>";
+      return x ? `<td class="c-${x.light}">${DOT[x.light]} ${pct(x.marginAfterCac)}${x.notes?.includes("assumptions_may_not_fit") ? ` <span title="${esc(t("extreme_note"))}">⚠</span>` : ""}</td><td>${money(x.breakEvenCac, currency)}</td>` : "<td>–</td><td>–</td>";
     }).join("");
   }
 
@@ -181,7 +186,7 @@ export function createMargin({ api, t, esc, onChange }) {
 
   function lights(id) {
     const p = st.result?.products.find((x) => x.id === id);
-    return p ? Object.entries(p.byMarket).map(([m, x]) => `<span class="lt">${DOT[x.light]} ${t(`market_${m}`)} ${pct(x.marginAfterCac)}</span>`).join("") : "";
+    return p ? Object.entries(p.byMarket).map(([m, x]) => `<span class="lt">${DOT[x.light]} ${t(`market_${m}`)} ${pct(x.marginAfterCac)}</span>`).join("") + extremeNote(p) : "";
   }
 
   return { compute, bodyFor, assumptionsHtml, verdictHtml, productLines, cells, worstMargin, lights, bind, reset, state: st, pct, money };

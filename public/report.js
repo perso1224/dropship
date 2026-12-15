@@ -76,15 +76,26 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
   }
 
   function fresh(extra) {
-    state = { steps: [], catalog: null, info: null, currency: null, currencySource: null, error: null, failedPages: 0, busy: true, ticket: null, buckets: {}, ...extra };
+    state = { steps: [], catalog: null, info: null, currency: null, currencySource: null, error: null, failedPages: 0, busy: true, ticket: null, buckets: {}, excluded: [], excludedCount: 0, ...extra };
     margin.reset(); ai.reset(); showBest = false;
     setBusy(true);
     // On a phone the input card fills the screen: jump to the progress list.
     requestAnimationFrame(() => $("out").scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
+  /** Gift cards and digital goods: listed apart, never sent to the margin engine or the AI. */
+  function splitExcluded() {
+    const c = state.catalog;
+    const ex = c.products.filter((p) => p.kind && p.kind !== "physical");
+    c.products = c.products.filter((p) => !p.kind || p.kind === "physical");
+    state.excluded = [...(c.excluded || []), ...ex];
+    state.excludedCount = (c.excludedCount || 0) + ex.length;
+  }
+
   /** After the products are known: margin first (fast), then the AI review and the summary. */
   async function analyse() {
+    splitExcluded();
+    if (!state.catalog.products.length) { state.error = t("only_excluded"); setBusy(false); draw(); refreshHealth(); return; }
     setBusy(false); draw(); refreshHealth();
     if (!state.currency) return; // the user picks a currency first; the AI step starts from the currency change
     await recompute();
@@ -101,12 +112,12 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
       await recompute(); // new buckets change the duty
     });
     const got = Object.keys(ai.st.byId).length;
-    step("ai", got ? "done" : "fail", `${got}/${ps.length}`);
+    step("ai", got === ps.length ? "done" : "fail", `${got}/${ps.length}${ai.st.error ? ` · ${ai.errLine(ai.st.error)}` : ""}`);
     const code = ai.st.error?.code;
-    if (!["llm_not_configured", "llm_daily_limit", "limit_ip", "limit_global", "ticket_invalid"].includes(code) && margin.state.result) {
+    if (!["llm_not_configured", "llm_daily_limit", "llm_auth", "limit_ip", "limit_global", "ticket_invalid"].includes(code) && margin.state.result) {
       step("summary", "run");
       await ai.summarize(summaryBody());
-      step("summary", ai.st.summary ? "done" : "fail");
+      step("summary", ai.st.summary ? "done" : "fail", ai.st.summaryError ? `${ai.errLine(ai.st.summaryError)} · ${t("rule_based_shown")}` : "");
     }
     for (const id of ["go", "csvGo"]) $(id).disabled = false;
     refreshHealth();
@@ -292,6 +303,17 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
     }).join("")}<p class="muted small">${t("gpsr_disclaimer")}</p></section>`;
   }
 
+  /** Gift cards and digital products: listed, with no shipping, duty or margin. */
+  function excludedCard() {
+    if (!state.excludedCount) return "";
+    const more = state.excludedCount - state.excluded.length;
+    return `<section class="card"><h2>${esc(fmt("excluded_title", { n: state.excludedCount }))}</h2>
+      <p class="muted">${t("excluded_help")}</p>
+      <ul class="plain">${state.excluded.map((p) => `<li>${esc(p.title)} <span class="badge">${esc(t(`kind_${p.kind}`))}</span>${p.price != null ? ` <span class="muted">${money(p.price, state.currency)}</span>` : ""}</li>`).join("")}</ul>
+      ${more > 0 ? `<p class="muted small">${esc(fmt("excluded_more", { n: more }))}</p>` : ""}
+    </section>`;
+  }
+
   /** Plain product list while the report is still loading (no margins yet). */
   function plainProducts() {
     return `<section class="card"><h2>${t("products")}</h2>${state.catalog.products.map((p) => `
@@ -341,6 +363,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
           + ai.problemsHtml(fallbackProblems(), stale, !ai.st.running && !ai.st.summaryRunning)
           + ai.risksCard(c.products, pro)
           + (pro ? proTable() + proProducts() : simpleProducts())
+          + excludedCard()
           + storeCard();
       } else h += (margin.state.error ? `<section class="card"><p class="error">${esc(margin.state.error)}</p></section>` : "") + (margin.state.loading ? `<section class="card"><p class="muted">⏳ ${t("margin_loading")}</p></section>` : "") + storeCard() + plainProducts();
     }

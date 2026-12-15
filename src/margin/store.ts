@@ -18,6 +18,8 @@ export interface MarketSummary {
   medianBreakEvenCac: number;
   light: Light;
   counts: Record<Light, number>;
+  /** Products whose margin is below EXTREME_MARGIN (assumptions may not fit them). */
+  extreme: number;
   estimate: true;
 }
 
@@ -53,6 +55,7 @@ export function computeStore(
       medianBreakEvenCac: Math.round(median(rs.map((r) => r.breakEvenCac)) ?? 0),
       light: trafficLight(med, a.greenAbove, a.redBelow),
       counts,
+      extreme: rs.filter((r) => r.notes.includes("assumptions_may_not_fit")).length,
       estimate: true,
     };
   });

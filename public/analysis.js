@@ -2,17 +2,23 @@
 // The browser only orchestrates calls and renders; validation happens on the server.
 
 const BATCH = 5;
+const PAUSE_MS = 1200;   // between batches: stay under free-tier requests-per-minute limits
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Worth one more try after a pause (the server already retried once quickly). */
+const retryable = (e) => ["llm_rate_limited", "llm_timeout", "llm_network", "llm_bad_response", "llm_invalid_output", "network"].includes(e?.code)
+  || (e?.code === "llm_http" && (e.httpStatus === 429 || e.httpStatus >= 500));
+const STOP = ["llm_not_configured", "llm_daily_limit", "llm_auth", "limit_ip", "limit_global", "ticket_invalid"];
 const SEV_ICON = { high: "🔴", medium: "🟡", low: "🔵" };
 
 export function createAnalysis({ api, t, esc, onChange }) {
   const st = {
-    byId: {}, done: 0, total: 0, running: false, error: null, notices: [], provider: null, model: null, cachedBatches: 0,
+    byId: {}, done: 0, total: 0, running: false, error: null, failures: [], notices: [], provider: null, model: null, cachedBatches: 0,
     summary: null, summaryKey: "", summaryError: null, summaryRunning: false, llmToday: null,
   };
   const fmt = (k, vars) => Object.entries(vars).reduce((s, [a, b]) => s.split(`{${a}}`).join(b), t(k));
 
   function reset() {
-    Object.assign(st, { byId: {}, done: 0, total: 0, running: false, error: null, notices: [], provider: null, model: null, cachedBatches: 0, summary: null, summaryKey: "", summaryError: null, summaryRunning: false });
+    Object.assign(st, { byId: {}, done: 0, total: 0, running: false, error: null, failures: [], notices: [], provider: null, model: null, cachedBatches: 0, summary: null, summaryKey: "", summaryError: null, summaryRunning: false });
   }
 
   /** Analyse products in batches of 5, one after another; `onBatch` runs after each batch (partial results). */
@@ -20,12 +26,23 @@ export function createAnalysis({ api, t, esc, onChange }) {
     const list = products.map((p) => ({ id: p.id, title: p.title, description: p.description || "", productType: p.productType, vendor: p.vendor, tags: p.tags || [] }));
     st.total = Math.ceil(list.length / BATCH); st.done = 0; st.running = true; st.error = null;
     onChange();
+    const post = (batch) => api("/api/llm/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket, lang, products: batch }) });
     for (let i = 0; i < list.length; i += BATCH) {
-      const r = await api("/api/llm/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket, lang, products: list.slice(i, i + BATCH) }) });
+      if (i > 0) await sleep(PAUSE_MS);
+      const batch = list.slice(i, i + BATCH);
+      let r = await post(batch);
+      if (!r.ok && retryable(r.data?.error)) {
+        // Rate limit or a busy model: wait longer, then one more try for this batch.
+        st.notices.push(`retry:${st.done + 1}`);
+        onChange();
+        await sleep(r.data.error.code === "llm_rate_limited" || r.data.error.httpStatus === 429 ? 8000 : 4000);
+        r = await post(batch);
+      }
       if (!r.ok) {
         st.error = r.data?.error || { code: "generic" };
-        // A missing provider or a spent limit will fail every batch the same way: stop early.
-        if (["llm_not_configured", "llm_daily_limit", "limit_ip", "limit_global", "ticket_invalid"].includes(st.error.code)) break;
+        st.failures.push({ batch: st.done + 1, ...st.error });
+        // A missing provider, a refused key or a spent limit fails every batch the same way: stop early.
+        if (STOP.includes(st.error.code)) { st.done = st.total; break; }
       } else {
         for (const x of r.data.results) st.byId[x.id] = x;
         st.provider = r.data.provider; st.model = r.data.model;
@@ -60,7 +77,12 @@ export function createAnalysis({ api, t, esc, onChange }) {
   async function summarize(body) {
     const key = JSON.stringify(body);
     st.summaryRunning = true; st.summaryError = null; onChange();
-    const r = await api("/api/llm/summary", { method: "POST", headers: { "Content-Type": "application/json" }, body: key });
+    const post = () => api("/api/llm/summary", { method: "POST", headers: { "Content-Type": "application/json" }, body: key });
+    let r = await post();
+    if (!r.ok && retryable(r.data?.error)) {
+      await sleep(r.data.error.code === "llm_rate_limited" || r.data.error.httpStatus === 429 ? 8000 : 4000);
+      r = await post();
+    }
     st.summaryRunning = false;
     if (r.ok) { st.summary = r.data.problems; st.summaryKey = key; if (r.data.llmToday) st.llmToday = r.data.llmToday; }
     else st.summaryError = r.data?.error || { code: "generic" };
@@ -70,15 +92,25 @@ export function createAnalysis({ api, t, esc, onChange }) {
   // ---------- rendering ----------
   const PRES = { present: "✔", missing: "✖", unclear: "?" };
 
+  /** Translated reason plus the real cause: HTTP status and the provider's own message. */
   function errLine(e) {
     const k = `reason_${e.code}`;
-    return t(k) !== k ? t(k) : `${t("ai_failed")} (${e.code})`;
+    const base = t(k) !== k ? t(k) : `${t("ai_failed")} (${e.code})`;
+    return e.httpStatus ? `${base} [HTTP ${e.httpStatus}]` : base;
   }
+  const errDetail = (e) => (e?.message ? `<div class="muted small detail">${esc(String(e.message).slice(0, 240))}</div>` : "");
 
   function statusLine() {
-    if (st.running) return `<p class="muted">⏳ ${esc(fmt("ai_running", { done: st.done, total: st.total }))}</p>`;
+    if (st.running) {
+      const retrying = st.notices.some((n) => n === `retry:${st.done + 1}`);
+      return `<p class="muted">⏳ ${esc(fmt("ai_running", { done: st.done, total: st.total }))}${retrying ? ` · ${esc(t("ai_retrying"))}` : ""}</p>`;
+    }
     const out = [];
-    if (st.error) out.push(`<p class="warn">⚠ ${esc(errLine(st.error))} ${esc(t("ai_partial"))}</p>`);
+    const analysed = Object.keys(st.byId).length;
+    for (const f of st.failures) {
+      out.push(`<p class="warn">⚠ ${esc(fmt("ai_batch_failed", { batch: f.batch, total: st.total }))}: ${esc(errLine(f))}</p>${errDetail(f)}`);
+    }
+    if (st.failures.length) out.push(`<p class="muted small">${esc(fmt("ai_analysed_n", { n: analysed }))} ${esc(t("ai_partial"))}</p>`);
     if (st.notices.includes("fallback")) out.push(`<p class="muted small">ℹ ${esc(t("ai_fallback_used"))}</p>`);
     return out.join("");
   }
@@ -93,7 +125,9 @@ export function createAnalysis({ api, t, esc, onChange }) {
       if (stale) body += `<p class="warn small">${t("ai_summary_stale")}</p>${canRefresh ? `<button type="button" class="ghost" id="sumRefresh">${t("ai_summary_refresh")}</button>` : ""}`;
     } else {
       body = `<ol class="problems">${fallback.map((p) => `<li><strong>${SEV_ICON[p.severity]} ${esc(p.title)}</strong><br>${esc(p.text)}</li>`).join("")}</ol>
-        <p class="muted small">${st.summaryError ? `${esc(errLine(st.summaryError))} ` : ""}${t("problems_rule_based")}</p>`;
+        <p class="muted small">${t("problems_rule_based")}</p>
+        ${st.summaryError ? `<p class="warn small">⚠ ${esc(t("ai_summary_failed"))}: ${esc(errLine(st.summaryError))}</p>${errDetail(st.summaryError)}` : ""}
+        ${st.summaryError && canRefresh ? `<button type="button" class="ghost" id="sumRefresh">${t("ai_summary_retry")}</button>` : ""}`;
     }
     return `<section class="card"><h2>${t("problems_title")}</h2>${body}</section>`;
   }
@@ -131,5 +165,5 @@ export function createAnalysis({ api, t, esc, onChange }) {
     </section>`;
   }
 
-  return { st, reset, run, counts, summarize, statusLine, problemsHtml, risksCard, claimsList, gpsrLine, result: (id) => st.byId[id] };
+  return { st, reset, run, errLine, counts, summarize, statusLine, problemsHtml, risksCard, claimsList, gpsrLine, result: (id) => st.byId[id] };
 }

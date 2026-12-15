@@ -30,6 +30,30 @@ export interface Product {
   sku: string | null;
   url: string | null;
   source: ProductSource;
+  /** Gift cards and digital goods get no shipping, duty or margin check. */
+  kind: ProductKind;
+}
+
+export type ProductKind = "physical" | "gift_card" | "digital";
+
+const GIFT_RE = /\b(gift[\s-]?cards?|e-?gift|gift[\s-]?vouchers?|gift[\s-]?certificates?|geschenk(?:karte|gutschein)|carte[\s-]cadeau|tarjeta[\s-]regalo|buono[\s-]regalo|cadeaukaart|cadeaubon|presentkort|lahjakortti)\b|hediye\s?(?:kart|çek)/i;
+const DIGITAL_RE = /\b(digital[\s-](?:download|product|file|goods?)|downloadable|instant[\s-]download|e-?book|pdf[\s-](?:guide|download)|printable|lightroom[\s-]presets?|software[\s-]licen[cs]e|online[\s-]course)\b/i;
+
+/**
+ * Gift card / digital / physical. Shopify's per-variant requires_shipping=false (or the CSV
+ * "Gift Card" column) is the strongest signal; otherwise title, type and tags are matched.
+ */
+export function classifyKind(p: { title: string; productType: string | null; tags: string[]; requiresShipping?: boolean | null; giftCard?: boolean | null }): ProductKind {
+  const text = [p.title, p.productType ?? "", ...p.tags].join(" | ");
+  if (p.giftCard || GIFT_RE.test(text)) return "gift_card";
+  if (DIGITAL_RE.test(text)) return "digital";
+  if (p.requiresShipping === false) return "digital";
+  return "physical";
+}
+
+/** Non-physical products are kept apart from the analysis (listed, not costed). */
+export function splitPhysical(products: Product[]): { physical: Product[]; excluded: Product[] } {
+  return { physical: products.filter((p) => p.kind === "physical"), excluded: products.filter((p) => p.kind !== "physical") };
 }
 
 export const DESCRIPTION_MAX = 4000;
@@ -82,16 +106,20 @@ export function fromProductsJson(p: Record<string, unknown>, baseUrl: string): P
   );
   const handle = str(p.handle);
   const first = variants[0] ?? {};
+  const title = str(p.title) ?? "(untitled)";
+  const tags = tagsOf(p.tags);
+  const productType = str(p.product_type);
+  const shipFlags = variants.map((v) => v.requires_shipping).filter((x): x is boolean => typeof x === "boolean");
   return {
     id: handle ?? String(p.id ?? ""),
-    title: str(p.title) ?? "(untitled)",
+    title,
     ...text(p.body_html),
     price,
     priceMax,
     compareAtPrice: cmp !== null && price !== null && cmp > price ? cmp : null,
     currency: null,
-    tags: tagsOf(p.tags),
-    productType: str(p.product_type),
+    tags,
+    productType,
     vendor: str(p.vendor),
     imagesCount: Array.isArray(p.images) ? p.images.length : 0,
     variantsCount: variants.length,
@@ -100,6 +128,7 @@ export function fromProductsJson(p: Record<string, unknown>, baseUrl: string): P
     sku: str(first.sku),
     url: handle ? `${baseUrl}/products/${handle}` : null,
     source: "products_json",
+    kind: classifyKind({ title, productType, tags, requiresShipping: shipFlags.length ? shipFlags.some(Boolean) : null }),
   };
 }
 
@@ -135,9 +164,10 @@ export function fromJsonLd(ld: Record<string, unknown>, url: string): Product {
     ?? offers.map((o) => str(o.gtin) ?? str(o.gtin13) ?? str(o.gtin12)).find(Boolean) ?? null;
   const handle = url.match(/\/products\/([^/?#]+)/)?.[1] ?? url;
   const t = text(ld.description);
+  const title = str(ld.name) ?? "(untitled)";
   return {
     id: decodeURIComponent(handle),
-    title: str(ld.name) ?? "(untitled)",
+    title,
     ...t,
     price,
     priceMax,
@@ -153,6 +183,7 @@ export function fromJsonLd(ld: Record<string, unknown>, url: string): Product {
     sku: str(ld.sku) ?? offers.map((o) => str(o.sku)).find(Boolean) ?? null,
     url,
     source: "jsonld",
+    kind: classifyKind({ title, productType: str(ld.category), tags: [] }),
   };
 }
 

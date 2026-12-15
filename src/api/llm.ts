@@ -24,6 +24,8 @@ export interface LlmDeps {
   fetchFn?: typeof fetch;
   /** Tests: disable the Cache API. */
   noCache?: boolean;
+  /** Tests: no wait before the retry on 429 / 5xx. */
+  retryWaitMs?: number;
 }
 
 const langOf = (v: unknown): "tr" | "en" => (v === "en" ? "en" : "tr");
@@ -31,7 +33,8 @@ const langOf = (v: unknown): "tr" | "en" => (v === "en" ? "en" : "tr");
 function llmFailure(e: unknown): Response {
   if (e instanceof LlmError) {
     const status = e.code === "not_configured" ? 503 : e.code === "rate_limited" ? 429 : 502;
-    return apiError(`llm_${e.code}`, e.message, status);
+    // The phone shows the real cause: HTTP status, provider and the provider's own words.
+    return apiError(`llm_${e.code}`, e.message, status, { httpStatus: e.status ?? null, calls: e.calls ?? null });
   }
   throw e;
 }
@@ -64,7 +67,7 @@ async function run<T>(
   let r: JsonCallResult<T>;
   const started = Date.now();
   try {
-    r = await callJson(providers, messages, check, { fetchFn: deps.fetchFn, maxTokens });
+    r = await callJson(providers, messages, check, { fetchFn: deps.fetchFn, maxTokens, retryWaitMs: deps.retryWaitMs, maxRetryWaitMs: deps.retryWaitMs });
   } catch (e) {
     // Failed calls still used provider quota: count them.
     await addLlmCalls(env.USAGE_KV, e instanceof LlmError && e.calls ? e.calls : providers.length);

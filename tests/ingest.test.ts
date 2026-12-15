@@ -40,7 +40,7 @@ describe("product model", () => {
     const mk = (i: number, type: string): Product => ({
       id: `p${i}`, title: `P${i}`, description: "", descriptionLength: 0, price: i, priceMax: i, compareAtPrice: null,
       currency: "USD", tags: [], productType: type, vendor: null, imagesCount: 1, variantsCount: 1, options: [], gtin: null,
-      sku: null, url: null, source: "products_json",
+      sku: null, url: null, source: "products_json", kind: "physical",
     });
     const all = Array.from({ length: 100 }, (_, i) => mk(i + 1, i % 3 === 0 ? "A" : i % 3 === 1 ? "B" : "C"));
     const sel = selectProducts(all, 15);

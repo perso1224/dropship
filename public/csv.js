@@ -44,7 +44,7 @@ export function shopifyCsvToRaw(text) {
     title: col("Title"), body: col("Body (HTML)"), vendor: col("Vendor"), type: col("Type"),
     category: col("Product Category"), tags: col("Tags"), status: col("Status"),
     sku: col("Variant SKU"), cmp: col("Variant Compare At Price"), barcode: col("Variant Barcode"),
-    img: col("Image Src"), vimg: col("Variant Image"),
+    img: col("Image Src"), vimg: col("Variant Image"), ship: col("Variant Requires Shipping"), giftCard: col("Gift Card"),
     on: [1, 2, 3].map((k) => col(`Option${k} Name`)), ov: [1, 2, 3].map((k) => col(`Option${k} Value`)),
   };
   const get = (r, idx) => (idx >= 0 && idx < r.length ? r[idx].trim() : "");
@@ -54,11 +54,11 @@ export function shopifyCsvToRaw(text) {
     if (!handle) continue;
     let p = byHandle.get(handle);
     if (!p) {
-      p = { handle, title: "", bodyHtml: "", vendor: "", type: "", category: "", tags: "", status: "",
+      p = { handle, title: "", bodyHtml: "", vendor: "", type: "", category: "", tags: "", status: "", giftCard: "",
         options: [], variants: [], _imgs: new Set() };
       byHandle.set(handle, p);
     }
-    for (const k of ["title", "vendor", "type", "category", "tags", "status"]) if (!p[k]) p[k] = get(r, C[k]);
+    for (const k of ["title", "vendor", "type", "category", "tags", "status", "giftCard"]) if (!p[k]) p[k] = get(r, C[k]);
     if (!p.bodyHtml) p.bodyHtml = get(r, C.body).slice(0, BODY_MAX);
     C.on.forEach((ni, k) => {
       const name = get(r, ni);
@@ -67,7 +67,7 @@ export function shopifyCsvToRaw(text) {
       if (v && p.options[k] && !p.options[k].values.includes(v)) p.options[k].values.push(v);
     });
     const price = get(r, P);
-    if (price) p.variants.push({ price, compareAt: get(r, C.cmp), sku: get(r, C.sku), barcode: get(r, C.barcode) });
+    if (price) p.variants.push({ price, compareAt: get(r, C.cmp), sku: get(r, C.sku), barcode: get(r, C.barcode), requiresShipping: get(r, C.ship) });
     for (const ic of [C.img, C.vimg]) { const src = get(r, ic); if (src) p._imgs.add(src); }
   }
   const products = [...byHandle.values()].map(({ _imgs, ...p }) => ({ ...p, options: p.options.filter(Boolean), images: _imgs.size }));
