@@ -54,7 +54,6 @@ input[type=file] { font-size: 16px; }
 
 /* Home */
 #inputCard form, #loginForm { margin: 0; }
-.homesteps { color: var(--muted); text-align: center; margin: 12px 0 4px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #login h2 { margin-bottom: 8px; }
 #loginMsg:empty { display: none; }
 
@@ -184,3 +183,16 @@ footer { color: var(--muted); font-size: 16px; padding-top: 12px; padding-bottom
   .scroll { overflow: visible; }
   .scroll .atable tr > :first-child, .ptable th.pt { position: static; box-shadow: none; }
 }
+
+/* Folded text: "More" and per-problem / per-product accordions */
+details.more { margin-top: 4px; }
+details.more > summary { color: var(--accent); font-weight: 600; font-size: 16px; justify-content: flex-start; }
+details.more > summary::after { margin-left: 6px; color: var(--accent); }
+.morebody { color: var(--muted); }
+.morebody p { margin: 4px 0 8px; }
+.rowsfoot { padding: 0 16px; }
+ol.problems li details > summary { font-weight: 600; }
+ol.problems li details > p { margin: 0 0 8px; }
+details.product > summary { gap: 8px; }
+.warncard details.todo > summary { color: var(--fg); }
+@media print { details.more > summary { display: none; } }

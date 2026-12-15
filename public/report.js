@@ -4,7 +4,7 @@
 import { shopifyCsvToRaw } from "./csv.js";
 import { createMargin, MARKETS } from "./margin.js";
 import { createAnalysis } from "./analysis.js";
-import { detailOf, todoFor, warnCard } from "./ui.js";
+import { detailOf, more, todoFor, warnCard } from "./ui.js";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "TRY", "CAD", "AUD"];
 const BUCKETS = ["general", "electronics", "apparel", "footwear", "home_goods", "toys", "beauty", "jewelry"];
@@ -44,7 +44,6 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
         <button type="submit" class="primary big" id="go" data-i18n="analyze"></button>
       </form>
       <a class="button secondary" href="/sample.html" data-i18n="sample_link"></a>
-      <p class="homesteps" data-i18n="home_steps"></p>
       <details id="advanced">
         <summary data-i18n="advanced"></summary>
         <details id="csvBox" class="sub">
@@ -242,7 +241,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     </div>`;
   }
 
-  const banner = () => `<section class="card banner" role="note"><strong>⚠ ${t("estimate_banner_title")}</strong> ${t("estimate_banner")}</section>`;
+  const banner = () => `<section class="card banner" role="note"><strong>⚠ ${t("estimate_banner_title")}</strong>${more({ t }, `<p>${t("estimate_banner")}</p>`)}</section>`;
 
   /** Sticky strip: product count, products per traffic light (worst market), listing risk. */
   function stripHtml() {
@@ -317,7 +316,6 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
       <div class="rowshead">
         <h2>${t("products")}</h2>
         <div class="toolbar no-print"><button type="button" class="seg ${showBest ? "" : "on"}" data-best="0">${t("worst_tab")}</button><button type="button" class="seg ${showBest ? "on" : ""}" data-best="1">${t("best_tab")}</button></div>
-        <p class="muted">${t("rows_help")}</p>
       </div>
       ${ps.map((p) => {
         const r = ai.result(p.id);
@@ -339,7 +337,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
           </div>
         </details>`;
       }).join("")}
-      <p class="muted">${t("gpsr_disclaimer")}</p>
+      <div class="rowsfoot">${more({ t }, `<p>${t("rows_help")}</p><p>${t("gpsr_disclaimer")}</p>`)}</div>
     </section>`;
   }
 
@@ -361,7 +359,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
             <td>${r ? r.claims.length : "–"}</td><td>${r ? (r.gpsr.euResponsiblePerson === "present" ? "✔" : "✖") : "–"}</td></tr>`;
         }).join("")}</tbody>
       </table></div>
-      <p class="muted">${t("table_help")}</p>
+      ${more({ t }, `<p>${t("table_help")}</p>`)}
     </section>`;
   }
 
@@ -413,7 +411,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
   function draw() {
     const out = $("out");
     if (!state) { out.innerHTML = ""; return; }
-    let h = preset ? `<section class="card banner sample" role="note"><strong>${t("sample_title")}</strong> ${t("sample_note")}</section>` : stepsHtml();
+    let h = preset ? `<section class="card banner sample" role="note"><strong>${t("sample_title")}</strong>${more({ t }, `<p>${t("sample_note")}</p>`)}</section>` : stepsHtml();
     const c = state.catalog;
     const pro = view === "pro";
     if (state.error || (c && c.route === "none" && !state.busy)) h += failCard();

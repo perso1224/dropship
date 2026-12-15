@@ -1,7 +1,7 @@
 {
   "en": {
     "app_title": "Store Reality Check",
-    "tagline": "What is really left after VAT, duty, fees and refunds, per market.",
+    "tagline": "What is really left after taxes and fees?",
     "code_label": "Access code",
     "code_save": "Continue",
     "code_wrong": "Wrong access code.",
@@ -314,7 +314,6 @@
     "sample_note": "Velnora Home & Glow is not a real store. The numbers were calculated by this app's margin engine; the AI sections were prepared as an example. This page connects to no store and no AI, so the assumptions cannot be changed here.",
     "sample_readonly": "The sample report does not recalculate.",
     "login_title": "Enter your event code",
-    "home_steps": "1 Enter address · 2 Analyze · 3 Read report",
     "advanced": "Advanced",
     "home_markup_help": "Selling price ÷ product cost (an estimate). You can change it in the report too.",
     "what_to_do": "What to do?",
@@ -338,11 +337,16 @@
     "risk_low": "Low",
     "rows_help": "Tap a product for details. The colour is its weakest market.",
     "no_claims": "No risky claims found.",
-    "margin_failed": "The margin could not be calculated."
+    "margin_failed": "The margin could not be calculated.",
+    "more": "More",
+    "assumptions_short": "Profit figures rest on the markup you choose.",
+    "rules_unverified_short": "Tax values are unverified (low confidence).",
+    "extreme_short": "The assumptions may not fit this product.",
+    "extreme_n_short": "{n} products below −100 % margin."
   },
   "tr": {
     "app_title": "Mağaza Gerçeklik Testi",
-    "tagline": "KDV, gümrük, ödeme ücreti ve iadeler sonrası pazar bazında gerçekte ne kalıyor.",
+    "tagline": "Vergi ve masraflardan sonra gerçekte ne kalıyor?",
     "code_label": "Erişim kodu",
     "code_save": "Devam",
     "code_wrong": "Erişim kodu yanlış.",
@@ -655,7 +659,6 @@
     "sample_note": "Velnora Home & Glow gerçek bir mağaza değildir. Rakamlar bu uygulamanın marj motoruyla hesaplandı; yapay zekâ bölümleri örnek olarak hazırlandı. Bu sayfa hiçbir mağazaya veya yapay zekâya bağlanmaz, bu yüzden varsayımlar burada değiştirilemez.",
     "sample_readonly": "Örnek raporda yeniden hesaplama yapılmaz.",
     "login_title": "Etkinlik kodunu gir",
-    "home_steps": "1 Adresi yaz · 2 Analiz et · 3 Raporu oku",
     "advanced": "Gelişmiş",
     "home_markup_help": "Satış fiyatı ÷ ürün maliyeti (tahmin). Rapordan da değiştirilebilir.",
     "what_to_do": "Ne yapmalı?",
@@ -679,6 +682,11 @@
     "risk_low": "Düşük",
     "rows_help": "Ayrıntı için ürüne dokun. Renk, en zayıf pazara göre.",
     "no_claims": "Riskli ifade bulunmadı.",
-    "margin_failed": "Marj hesaplanamadı."
+    "margin_failed": "Marj hesaplanamadı.",
+    "more": "Daha fazla",
+    "assumptions_short": "Kâr rakamları seçtiğin markup'a dayanır.",
+    "rules_unverified_short": "Vergi değerleri doğrulanmadı (düşük güven).",
+    "extreme_short": "Varsayımlar bu ürüne uymayabilir.",
+    "extreme_n_short": "{n} üründe marj −%100'ün altında."
   }
 }

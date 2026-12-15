@@ -1,6 +1,8 @@
 // Phase 2 report blocks: assumptions box, market verdicts, per-product margin lines.
 // All arithmetic happens on the server (POST /api/margin); this file only renders and sends overrides.
 
+import { more } from "./ui.js";
+
 const MARKETS = ["US", "EU", "UK"];
 const DOT = { green: "🟢", yellow: "🟡", red: "🔴" };
 
@@ -50,11 +52,11 @@ export function createMargin({ api, t, esc, onChange }) {
     const sens = r.sensitivity.find((s) => Math.abs(s.markup - a.markup) < 1e-9);
     return `<section class="card assumptions">
       <h2>${t("assumptions_title")}</h2>
-      <p>${t("assumptions_intro")}</p>
+      <p>${t("assumptions_short")}</p>
       <label for="markup">${t("a_markup")}: <strong id="markupVal">${x1(a.markup)}</strong></label>
       <input id="markup" type="range" min="1.5" max="5" step="0.1" value="${a.markup}">
-      <p class="muted">${t("a_markup_help")}</p>
       ${sens ? `<p class="sens">${esc(t("a_if_markup").replace("{x}×", x1(a.markup)))} ${r.markets.map((m) => `${t(`market_${m}`)} <strong>${pct(sens.byMarket[m])}</strong>`).join(" · ")} <span class="badge est">${t("estimate")}</span></p>` : ""}
+      ${more({ t }, `<p>${t("assumptions_intro")}</p><p>${t("a_markup_help")}</p>`)}
       <details ${pro ? "open" : ""}>
         <summary>${t("assumptions_all")}</summary>
         <div class="scroll"><table class="atable">
@@ -74,7 +76,7 @@ export function createMargin({ api, t, esc, onChange }) {
         <h3>${t("rules_title")}</h3>
         ${r.markets.map((m) => rulesHtml(r.rules[m])).join("")}
       </details>
-      ${unverified ? `<p class="warn">⚠ ${t("rules_unverified")}</p>` : ""}
+      ${unverified ? `<p class="warn">⚠ ${t("rules_unverified_short")}</p>${more({ t }, `<p>${t("rules_unverified")}</p>`)}` : ""}
     </section>`;
   }
 
@@ -108,9 +110,9 @@ export function createMargin({ api, t, esc, onChange }) {
         <div class="verdict ${s.light}">
           <div class="vh">${DOT[s.light]} <strong>${t(`market_${s.market}`)}</strong> · ${t(`light_${s.light}`)}<span class="vcount">${DOT.green} ${s.counts.green} · ${DOT.yellow} ${s.counts.yellow} · ${DOT.red} ${s.counts.red}</span></div>
           <div class="vnums"><span>${t("v_margin")}: <strong>${pct(s.medianMargin)}</strong></span><span>${t("v_cac")}: <strong>${money(s.medianBreakEvenCac, currency)}</strong></span></div>
-          ${s.extreme ? `<div class="warn">⚠ ${esc(t("extreme_n").replace("{n}", s.extreme))}</div>` : ""}
+          ${s.extreme ? `<div class="warn">⚠ ${esc(t("extreme_n_short").replace("{n}", s.extreme))}</div>` : ""}
         </div>`).join("")}</div>
-      <p class="muted">${t("verdict_help")}</p>
+      ${more({ t }, `<p>${t("verdict_help")}</p>${r.summary.some((s) => s.extreme) ? `<p>${t("extreme_note")}</p>` : ""}`)}
       ${r.skipped.length ? `<p class="warn">${esc(t("skipped_no_price").replace("{n}", r.skipped.length))}</p>` : ""}
     </section>`;
   }
@@ -126,7 +128,7 @@ export function createMargin({ api, t, esc, onChange }) {
   }
 
   const isExtreme = (p) => Object.values(p?.byMarket || {}).some((x) => x.notes?.includes("assumptions_may_not_fit"));
-  const extremeNote = (p) => (isExtreme(p) ? `<div class="warn small">⚠ ${t("extreme_note")}</div>` : "");
+  const extremeNote = (p) => (isExtreme(p) ? `<div class="warn">⚠ ${t("extreme_short")}</div>${more({ t }, `<p>${t("extreme_note")}</p>`)}` : "");
 
   function breakdown(p, currency) {
     const rows = ["grossPrice", "vat", "netRevenue", "productCost", "shipping", "duty", "paymentFee", "otherFees", "refundAllowance", "profitBeforeAds", "cac", "profitAfterCac"];

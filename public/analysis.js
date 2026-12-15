@@ -1,7 +1,7 @@
 // Phase 4: LLM results in the report — customs buckets, risky claims, GPSR checklist, top problems.
 // The browser only orchestrates calls and renders; validation happens on the server.
 
-import { detailOf, todoFor, warnCard } from "./ui.js";
+import { detailOf, more, todoFor, warnCard } from "./ui.js";
 
 const BATCH = 5;
 const PAUSE_MS = 1200;   // between batches: stay under free-tier requests-per-minute limits
@@ -118,17 +118,18 @@ export function createAnalysis({ api, t, esc, onChange }) {
     return warnCard({ t, esc }, fmt("ai_failed_sentence", { n: analysed }), `${todoFor(t, last)} ${t("ai_partial")}`, detail);
   }
 
+  /** One line per problem (icon + title); the explanation opens on tap. */
+  const problemList = (ps) => `<ol class="problems">${ps.map((p) => `<li><details><summary>${SEV_ICON[p.severity] || ""} ${esc(p.title)}</summary><p>${esc(p.text)}</p></details></li>`).join("")}</ol>`;
+
   /** Top problems: the LLM summary when we have it, otherwise rule-based lines from the engine numbers. */
   function problemsHtml(fallback, stale, canRefresh) {
     let body;
     if (st.summaryRunning) body = `<p class="muted">⏳ ${t("ai_summary_running")}</p>`;
     else if (st.summary) {
-      body = `<ol class="problems">${st.summary.map((p) => `<li><strong>${SEV_ICON[p.severity] || ""} ${esc(p.title)}</strong><br>${esc(p.text)}</li>`).join("")}</ol>
-        <p class="muted small">${t("ai_summary_note")}</p>`;
+      body = `${problemList(st.summary)}${more({ t }, `<p>${t("ai_summary_note")}</p>`)}`;
       if (stale) body += `<p class="warn">${t("ai_summary_stale")}</p>${canRefresh ? `<button type="button" class="secondary" id="sumRefresh">${t("ai_summary_refresh")}</button>` : ""}`;
     } else {
-      body = `<ol class="problems">${fallback.map((p) => `<li><strong>${SEV_ICON[p.severity]} ${esc(p.title)}</strong><br>${esc(p.text)}</li>`).join("")}</ol>
-        <p class="muted small">${t("problems_rule_based")}</p>
+      body = `${problemList(fallback)}${more({ t }, `<p>${t("problems_rule_based")}</p>`)}
         ${st.summaryError ? warnCard({ t, esc }, `${t("ai_summary_failed")}: ${errLine(st.summaryError)}`, todoFor(t, st.summaryError), detailOf(st.summaryError),
           { inline: true, extra: canRefresh ? `<button type="button" class="secondary" id="sumRefresh">${t("ai_summary_retry")}</button>` : "" }) : ""}`;
     }
@@ -161,10 +162,8 @@ export function createAnalysis({ api, t, esc, onChange }) {
     return `<section class="card"><h2>${t("risks_title")} <span class="badge">${t("ai_badge")}</span></h2>
       ${statusLine()}
       <p>${esc(fmt("risks_claims", { n: c.withClaims, total: c.analysed, claims: c.claimsTotal }))}</p>
-      <p>${esc(fmt("risks_gpsr", { n: c.missingEuResponsiblePerson, total: c.analysed }))}</p>
-      ${shown.map(({ p, r }) => `<div class="product"><div class="t">${esc(p.title)}</div>${claimsList(r, pro ? 5 : 2)}</div>`).join("")}
-      ${!pro && flagged.length > shown.length ? `<p class="muted small">${esc(fmt("risks_more", { n: flagged.length - shown.length }))}</p>` : ""}
-      <p class="muted small">${t("gpsr_disclaimer")}</p>
+      ${shown.map(({ p, r }) => `<details class="product"><summary><span class="pname">${esc(p.title)}</span> <span class="badge low">${r.claims.length}</span></summary>${claimsList(r, pro ? 5 : 2)}</details>`).join("")}
+      ${more({ t }, `<p>${esc(fmt("risks_gpsr", { n: c.missingEuResponsiblePerson, total: c.analysed }))}</p>${!pro && flagged.length > shown.length ? `<p>${esc(fmt("risks_more", { n: flagged.length - shown.length }))}</p>` : ""}<p>${t("gpsr_disclaimer")}</p>`)}
     </section>`;
   }
 

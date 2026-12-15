@@ -8,10 +8,15 @@ export function warnCard({ t, esc }, sentence, todo, detail, { inline = false, e
   const tag = inline ? "div" : "section";
   return `<${tag} class="${inline ? "warncard inline" : "card warncard"}" role="alert">
     <p class="wtitle">⚠ ${esc(sentence)}</p>
-    ${todo ? `<p class="todo"><strong>${esc(t("what_to_do"))}</strong> ${esc(todo)}</p>` : ""}
+    ${todo ? `<details class="detail todo"><summary>${esc(t("what_to_do"))}</summary><p>${esc(todo)}</p></details>` : ""}
     ${extra}
     ${detail ? `<details class="detail"><summary>${esc(t("details"))}</summary><div class="mono">${esc(detail)}</div></details>` : ""}
   </${tag}>`;
+}
+
+/** Longer explanations folded under "More" (closed by default). `html` is already escaped. */
+export function more({ t }, html) {
+  return html ? `<details class="more"><summary>${t("more")}</summary><div class="morebody">${html}</div></details>` : "";
 }
 
 /** What to do for an error code (LLM, limits, network, store). */
