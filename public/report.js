@@ -4,6 +4,7 @@
 import { shopifyCsvToRaw } from "./csv.js";
 import { createMargin, MARKETS } from "./margin.js";
 import { createAnalysis } from "./analysis.js";
+import { detailOf, todoFor, warnCard } from "./ui.js";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "TRY", "CAD", "AUD"];
 const BUCKETS = ["general", "electronics", "apparel", "footwear", "home_goods", "toys", "beauty", "jewelry"];
@@ -38,21 +39,31 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
   root.innerHTML = preset ? `<section id="out" aria-live="polite"></section>` : `
     <section class="card no-print" id="inputCard">
       <form id="urlForm">
-        <label for="url" data-i18n="url_label"></label>
-        <input id="url" type="text" inputmode="url" enterkeyhint="go" autocapitalize="off" autocomplete="url" spellcheck="false" required>
-        <button type="submit" class="primary" id="go" data-i18n="analyze"></button>
+        <label for="url" class="sr-only" data-i18n="url_label"></label>
+        <input id="url" class="big" type="text" inputmode="url" enterkeyhint="go" autocapitalize="off" autocomplete="url" spellcheck="false" required>
+        <button type="submit" class="primary big" id="go" data-i18n="analyze"></button>
       </form>
-      <p class="or" data-i18n="or_csv"></p>
-      <details id="csvBox">
-        <summary data-i18n="csv_label"></summary>
-        <input id="csvFile" type="file" accept=".csv,text/csv">
-        <label for="csvCur" data-i18n="csv_currency"></label>
-        <select id="csvCur">${CURRENCIES.map((c) => `<option>${c}</option>`).join("")}</select>
-        <button type="button" class="primary" id="csvGo" data-i18n="csv_upload"></button>
+      <a class="button secondary" href="/sample.html" data-i18n="sample_link"></a>
+      <p class="homesteps" data-i18n="home_steps"></p>
+      <details id="advanced">
+        <summary data-i18n="advanced"></summary>
+        <details id="csvBox" class="sub">
+          <summary data-i18n="csv_label"></summary>
+          <p class="muted" data-i18n="or_csv"></p>
+          <input id="csvFile" type="file" accept=".csv,text/csv">
+          <label for="csvCur" data-i18n="csv_currency"></label>
+          <select id="csvCur">${CURRENCIES.map((c) => `<option>${c}</option>`).join("")}</select>
+          <button type="button" class="primary" id="csvGo" data-i18n="csv_upload"></button>
+        </details>
+        <fieldset class="markets"><legend data-i18n="markets_label"></legend>
+          ${MARKETS.map((m) => `<label class="chk"><input type="checkbox" name="mk" value="${m}" ${markets.includes(m) ? "checked" : ""}> <span data-i18n="market_${m}"></span></label>`).join("")}
+        </fieldset>
+        <label for="homeMarkup"><span data-i18n="a_markup"></span>: <strong id="homeMarkupVal"></strong></label>
+        <input id="homeMarkup" type="range" min="1.5" max="5" step="0.1" value="2.5">
+        <p class="muted" data-i18n="home_markup_help"></p>
+        <p id="status" class="muted"></p>
+        <button id="logout" type="button" class="secondary" data-i18n="logout"></button>
       </details>
-      <fieldset class="markets"><legend data-i18n="markets_label"></legend>
-        ${MARKETS.map((m) => `<label class="chk"><input type="checkbox" name="mk" value="${m}" ${markets.includes(m) ? "checked" : ""}> <span data-i18n="market_${m}"></span></label>`).join("")}
-      </fieldset>
     </section>
     <section id="out" aria-live="polite"></section>`;
 
@@ -81,7 +92,10 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
 
   function fresh(extra) {
     state = { steps: [], catalog: null, info: null, currency: null, currencySource: null, error: null, failedPages: 0, busy: true, ticket: null, buckets: {}, excluded: [], excludedCount: 0, ...extra };
-    margin.reset(); ai.reset(); showBest = false;
+    margin.reset(); ai.reset(); showBest = false; tab = "summary"; openRows.clear();
+    if ($("advanced")) { $("advanced").open = false; $("csvBox").open = false; }
+    const hm = Number($("homeMarkup")?.value);
+    if (Number.isFinite(hm) && hm !== 2.5) margin.state.overrides.markup = hm;
     setBusy(true);
     // On a phone the input card fills the screen: jump to the progress list.
     requestAnimationFrame(() => $("out").scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -133,7 +147,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     const r = await api("/api/ingest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
     if (!r.ok) {
       step("catalog", "fail");
-      state.error = errorText(r.data?.error);
+      state.error = errorText(r.data?.error); state.errorRaw = r.data?.error;
       setBusy(false); draw(); refreshHealth(); return;
     }
     const { ticket, catalog } = r.data;
@@ -179,15 +193,20 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     fresh({ currency, currencySource: "user" });
     step("csv", "run");
     const parsed = shopifyCsvToRaw(await file.text());
-    if (parsed.error) { step("csv", "fail"); state.error = errorText(parsed.error); setBusy(false); draw(); return; }
+    if (parsed.error) { step("csv", "fail"); state.error = errorText(parsed.error); state.errorRaw = parsed.error; setBusy(false); draw(); return; }
     const r = await api("/api/ingest/csv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ products: parsed.products.slice(0, 400), currency }) });
-    if (!r.ok) { step("csv", "fail"); state.error = errorText(r.data?.error); setBusy(false); draw(); refreshHealth(); return; }
+    if (!r.ok) { step("csv", "fail"); state.error = errorText(r.data?.error); state.errorRaw = r.data?.error; setBusy(false); draw(); refreshHealth(); return; }
     Object.assign(state, { catalog: r.data.catalog, ticket: r.data.ticket });
     step("csv", "done");
     await analyse();
   }
 
   if (!preset) $("urlForm").addEventListener("submit", (e) => { e.preventDefault(); if (!state?.busy && !ai.st.running) runUrl($("url").value.trim()); });
+  if (!preset) {
+    const hm = $("homeMarkup"), hv = $("homeMarkupVal");
+    const show = () => { hv.textContent = `${new Intl.NumberFormat(getLang() === "tr" ? "tr-TR" : "en-US", { maximumFractionDigits: 1 }).format(Number(hm.value))}×`; };
+    hm.oninput = show; onRender(show);
+  }
   if (!preset) $("csvGo").onclick = () => { const f = $("csvFile").files[0]; if (f && !state?.busy && !ai.st.running) runCsv(f, $("csvCur").value); };
   root.querySelectorAll('input[name="mk"]').forEach((el) => {
     el.onchange = () => {
@@ -202,12 +221,16 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
   // ---------- rendering ----------
   const money = (v, cur) => (v == null ? t("no_price") : cur ? new Intl.NumberFormat(getLang() === "tr" ? "tr-TR" : "en-US", { style: "currency", currency: cur }).format(v) : v.toFixed(2));
   const bucketOf = (id) => state.buckets[id] ?? ai.result(id)?.bucket ?? "general";
+  const TABS = ["summary", "products", "risks", "assumptions"];
+  let tab = "summary";
+  const openRows = new Set();
+  const ui = { t, esc };
 
   function stepsHtml() {
     const done = !state.busy && !ai.st.running && !ai.st.summaryRunning && state.steps.every((s) => s.status !== "run");
     const list = `<ul class="steps">${state.steps.map((s) => `<li class="${s.status}">${esc(t(`step_${s.key}`))}${s.extra ? ` <span class="muted">${esc(s.extra)}</span>` : ""}</li>`).join("")}</ul>`;
     return done && !state.error && state.catalog?.route !== "none"
-      ? `<details class="card no-print"><summary>${t("steps_done")}</summary>${list}</details>`
+      ? `<details class="card no-print steps-done"><summary>${t("steps_done")}</summary>${list}</details>`
       : `<section class="card">${list}</section>`;
   }
 
@@ -215,19 +238,48 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     return `<div class="toolbar no-print" role="group" aria-label="${esc(t("view_label"))}">
       <button type="button" class="seg ${view === "simple" ? "on" : ""}" data-view="simple" aria-pressed="${view === "simple"}">${t("view_simple")}</button>
       <button type="button" class="seg ${view === "pro" ? "on" : ""}" data-view="pro" aria-pressed="${view === "pro"}">${t("view_pro")}</button>
-      <button type="button" class="ghost" id="print">🖨 ${t("print")}</button>
+      <button type="button" class="secondary icon" id="print" aria-label="${esc(t("print"))}">🖨 <span class="lbl">${t("print")}</span></button>
     </div>`;
   }
 
   const banner = () => `<section class="card banner" role="note"><strong>⚠ ${t("estimate_banner_title")}</strong> ${t("estimate_banner")}</section>`;
+
+  /** Sticky strip: product count, products per traffic light (worst market), listing risk. */
+  function stripHtml() {
+    const ps = state.catalog.products;
+    const n = { green: 0, yellow: 0, red: 0 };
+    for (const p of ps) { const l = margin.worstLight(p.id); if (l) n[l]++; }
+    const c = ai.counts(ps);
+    let risk;
+    if (ai.st.running && !c.analysed) risk = "⏳";
+    else if (!c.analysed) risk = "–";
+    else {
+      const level = c.withClaims / c.analysed >= 0.3 ? "high" : c.withClaims > 0 ? "medium" : "low";
+      risk = `<span class="risk ${level}">${t(`risk_${level}`)}</span> <span class="muted">(${c.withClaims}/${c.analysed})</span>`;
+    }
+    return `<div class="strip" id="rtop">
+      <span class="sn"><strong>${ps.length}</strong> ${t("strip_products")}</span>
+      <span class="pill green" title="${esc(t("light_green"))}">${margin.DOT.green} ${n.green}</span>
+      <span class="pill yellow" title="${esc(t("light_yellow"))}">${margin.DOT.yellow} ${n.yellow}</span>
+      <span class="pill red" title="${esc(t("light_red"))}">${margin.DOT.red} ${n.red}</span>
+      <span class="sr">${t("strip_risk")}: ${risk}</span>
+      <span class="badge est">${t("estimate")}</span>
+    </div>`;
+  }
+
+  function tabsHtml() {
+    return `<div class="tabs no-print" role="tablist">${TABS.map((k) => `<button type="button" role="tab" class="tab ${tab === k ? "on" : ""}" data-tab="${k}" aria-selected="${tab === k}">${t(`tab_${k}`)}</button>`).join("")}</div>`;
+  }
+
+  const panel = (k, html) => `<div class="tabpanel" role="tabpanel" data-panel="${k}" ${tab === k ? "" : "hidden"}><h2 class="print-only">${t(`tab_${k}`)}</h2>${html}</div>`;
 
   function storeCard() {
     const c = state.catalog, i = state.info;
     const warns = [...(c.warnings || []), ...(i?.warnings || [])].filter((w) => t(`warn_${w}`) !== `warn_${w}`);
     const curHint = state.currencySource === "user" ? t("currency_hint_user") : t("currency_hint_guess");
     const pol = (p) => (p ? (p.found ? `✔ ${t("found")}${p.source === "home_link" ? ` <span class="muted">(${t("policy_via_link")})</span>` : ""}` : `✖ ${t("missing")}`) : "–");
-    return `<section class="card">
-      <h2>${i?.storeName ? esc(i.storeName) : t("store_title")}</h2>
+    return `<details class="card acc" ${state.currency ? "" : "open"}>
+      <summary><h2>${i?.storeName ? esc(i.storeName) : t("store_title")}</h2></summary>
       <p><strong>${t("route")}:</strong> ${esc(t(`route_${c.route}`))}</p>
       <p>${esc(fmt("products_selected", { n: c.products.length, total: c.totalFound }))}</p>
       <label for="cur">${t("currency")}</label>
@@ -241,87 +293,93 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
       ${state.failedPages ? `<p class="warn">${esc(fmt("pages_failed", { n: state.failedPages }))}</p>` : ""}
       ${warns.map((w) => `<p class="warn">${esc(t(`warn_${w}`))}</p>`).join("")}
       ${c.route !== "csv" ? `<p class="muted">${t("untrusted_note")}</p>` : ""}
-    </section>`;
+    </details>`;
   }
 
   function bucketBadge(id) {
     const r = ai.result(id);
     const src = state.buckets[id] ? t("bucket_by_you") : r ? `${t("bucket_by_ai")}, ${t("confidence")} ${t(`conf_${r.bucketConfidence}`)}` : t("bucket_default");
-    return `<span class="badge">${esc(t(`bucket_${bucketOf(id)}`))}</span> <span class="muted small">(${esc(src)})</span>`;
+    return `<span class="badge">${esc(t(`bucket_${bucketOf(id)}`))}</span> <span class="muted">(${esc(src)})</span>`;
   }
 
-  /** Simple view: worst (or best) 5 products, one card each. */
-  function simpleProducts() {
-    const ps = state.catalog.products.filter((p) => margin.worstMargin(p.id) != null);
-    const sorted = [...ps].sort((a, b) => margin.worstMargin(a.id) - margin.worstMargin(b.id));
-    const shown = (showBest ? sorted.reverse() : sorted).slice(0, 5);
-    return `<section class="card"><h2>${t(showBest ? "best_title" : "worst_title")}</h2>
-      <div class="toolbar no-print"><button type="button" class="seg ${showBest ? "" : "on"}" data-best="0">${t("worst_tab")}</button><button type="button" class="seg ${showBest ? "on" : ""}" data-best="1">${t("best_tab")}</button></div>
-      ${shown.map((p) => {
+  /** Products sorted by their weakest market (or best first). */
+  function sortedProducts() {
+    const w = (p) => margin.worstMargin(p.id);
+    const ps = [...state.catalog.products].sort((a, b) => (w(a) ?? Infinity) - (w(b) ?? Infinity));
+    if (showBest) { const priced = ps.filter((p) => w(p) != null).reverse(); return [...priced, ...ps.filter((p) => w(p) == null)]; }
+    return ps;
+  }
+
+  /** One compact row per product; tapping opens the details in place (accordion, closed by default). */
+  function productRows() {
+    const ps = sortedProducts();
+    return `<section class="card rows">
+      <div class="rowshead">
+        <h2>${t("products")}</h2>
+        <div class="toolbar no-print"><button type="button" class="seg ${showBest ? "" : "on"}" data-best="0">${t("worst_tab")}</button><button type="button" class="seg ${showBest ? "on" : ""}" data-best="1">${t("best_tab")}</button></div>
+        <p class="muted">${t("rows_help")}</p>
+      </div>
+      ${ps.map((p) => {
         const r = ai.result(p.id);
-        return `<div class="product">
-          <div class="t">${esc(p.title)}</div>
-          <div>${money(p.price, state.currency)} · ${bucketBadge(p.id)}</div>
-          <div class="lights">${margin.lights(p.id)}</div>
-          ${r?.claims.length ? `<div class="warn small">⚠ ${esc(fmt("claims_n", { n: r.claims.length }))}</div>${ai.claimsList(r, 1)}` : ""}
-        </div>`;
+        const light = margin.worstLight(p.id);
+        const wm = margin.worstMargin(p.id);
+        return `<details class="prow" data-id="${esc(p.id)}" ${openRows.has(p.id) ? "open" : ""}>
+          <summary>
+            <span class="pname">${esc(p.title)}</span>
+            <span class="pm ${light || ""}">${wm == null ? "–" : margin.pct(wm)}</span>
+            <span class="lbadge ${light || "none"}" aria-label="${esc(light ? t(`light_${light}`) : t("no_price"))}">${light ? margin.DOT[light] : "–"}</span>
+          </summary>
+          <div class="pbody">
+            <p>${money(p.price, state.currency)}${p.priceMax && p.priceMax !== p.price ? ` – ${money(p.priceMax, state.currency)}` : ""}${p.compareAtPrice ? ` <s class="muted">${money(p.compareAtPrice, state.currency)}</s>` : ""} · ${bucketBadge(p.id)}</p>
+            <div class="meta">${p.productType ? `<span class="badge">${esc(p.productType)}</span>` : ""}<span class="badge">${p.imagesCount} ${t("images")}</span><span class="badge">${p.variantsCount} ${t("variants")}</span><span class="badge">${t("gtin")} ${p.gtin ? "✔" : "✖"}</span></div>
+            <p class="muted">${p.descriptionLength ? esc(fmt("desc_chars", { n: p.descriptionLength })) : t("no_desc")}</p>
+            ${r?.claims.length ? `<p class="warn">⚠ ${esc(fmt("claims_n", { n: r.claims.length }))}</p>` : ""}
+            ${state.currency ? margin.productLines(p.id, state.currency) : ""}
+            ${r ? `<h3>${t("risks_title")} <span class="badge">${t("ai_badge")}</span></h3>${r.claims.length ? ai.claimsList(r) : `<p class="muted">${t("no_claims")}</p>`}${ai.gpsrLine(r)}${r.gpsr.missing.length ? `<p class="muted">${t("gpsr_missing")}: ${esc(r.gpsr.missing.join(", "))}</p>` : ""}` : ""}
+          </div>
+        </details>`;
       }).join("")}
-      <p class="muted small">${esc(fmt("simple_more", { n: state.catalog.products.length }))}</p>
+      <p class="muted">${t("gpsr_disclaimer")}</p>
     </section>`;
   }
 
-  /** Pro view: one scrollable table with every product, bucket editable. */
+  /** Pro view: one table with every product; scrolls sideways, product name column stays put. */
   function proTable() {
-    const ps = [...state.catalog.products].sort((a, b) => (margin.worstMargin(a.id) ?? 9) - (margin.worstMargin(b.id) ?? 9));
+    const ps = sortedProducts();
     const shownMarkets = margin.state.result?.markets || markets;
     return `<section class="card"><h2>${t("table_title")} <span class="badge est">${t("estimate")}</span></h2>
       <div class="scroll"><table class="atable ptable">
-        <tr><th>${t("col_product")}</th><th>${t("price")}</th><th>${t("col_bucket")}</th>
+        <thead><tr><th class="pt">${t("col_product")}</th><th>${t("price")}</th><th>${t("col_bucket")}</th>
           ${shownMarkets.map((m) => `<th>${t(`market_${m}`)} ${t("m_margin")}</th><th>${t(`market_${m}`)} ${t("m_cac")}</th>`).join("")}
-          <th>${t("col_claims")}</th><th>${t("col_eu_rp")}</th></tr>
-        ${ps.map((p) => {
+          <th>${t("col_claims")}</th><th>${t("col_eu_rp")}</th></tr></thead>
+        <tbody>${ps.map((p) => {
           const r = ai.result(p.id);
           return `<tr><th class="pt">${esc(p.title)}</th><td>${money(p.price, state.currency)}</td>
             <td><select class="bsel" data-id="${esc(p.id)}" aria-label="${esc(t("col_bucket"))}">${BUCKETS.map((b) => `<option value="${b}" ${b === bucketOf(p.id) ? "selected" : ""}>${esc(t(`bucket_${b}`))}</option>`).join("")}</select>
-              <div class="muted small">${state.buckets[p.id] ? t("bucket_by_you") : r ? `${t("bucket_by_ai")} · ${t(`conf_${r.bucketConfidence}`)}` : t("bucket_default")}</div></td>
+              <div class="muted">${state.buckets[p.id] ? t("bucket_by_you") : r ? `${t("bucket_by_ai")} · ${t(`conf_${r.bucketConfidence}`)}` : t("bucket_default")}</div></td>
             ${margin.cells(p.id, shownMarkets, state.currency)}
             <td>${r ? r.claims.length : "–"}</td><td>${r ? (r.gpsr.euResponsiblePerson === "present" ? "✔" : "✖") : "–"}</td></tr>`;
-        }).join("")}
+        }).join("")}</tbody>
       </table></div>
-      <p class="muted small">${t("table_help")}</p>
+      <p class="muted">${t("table_help")}</p>
     </section>`;
-  }
-
-  /** Pro view: full product cards with margin breakdown, claims and GPSR checklist. */
-  function proProducts() {
-    return `<section class="card"><h2>${t("products")}</h2>${state.catalog.products.map((p) => {
-      const r = ai.result(p.id);
-      return `<div class="product">
-        <div class="t">${esc(p.title)}</div>
-        <div>${money(p.price, state.currency)}${p.priceMax && p.priceMax !== p.price ? ` – ${money(p.priceMax, state.currency)}` : ""}${p.compareAtPrice ? ` <s class="muted">${money(p.compareAtPrice, state.currency)}</s>` : ""} · ${bucketBadge(p.id)}</div>
-        <div class="meta">${p.productType ? `<span class="badge">${esc(p.productType)}</span>` : ""}<span class="badge">${p.imagesCount} ${t("images")}</span><span class="badge">${p.variantsCount} ${t("variants")}</span><span class="badge">${t("gtin")} ${p.gtin ? "✔" : "✖"}</span></div>
-        <div class="meta">${p.descriptionLength ? esc(fmt("desc_chars", { n: p.descriptionLength })) : t("no_desc")}</div>
-        ${state.currency ? margin.productLines(p.id, state.currency) : ""}
-        ${r ? `${ai.claimsList(r)}${ai.gpsrLine(r)}${r.gpsr.missing.length ? `<div class="muted small">${t("gpsr_missing")}: ${esc(r.gpsr.missing.join(", "))}</div>` : ""}` : ""}
-      </div>`;
-    }).join("")}<p class="muted small">${t("gpsr_disclaimer")}</p></section>`;
   }
 
   /** Gift cards and digital products: listed, with no shipping, duty or margin. */
   function excludedCard() {
     if (!state.excludedCount) return "";
     const more = state.excludedCount - state.excluded.length;
-    return `<section class="card"><h2>${esc(fmt("excluded_title", { n: state.excludedCount }))}</h2>
+    return `<details class="card acc"><summary><h2>${esc(fmt("excluded_title", { n: state.excludedCount }))}</h2></summary>
       <p class="muted">${t("excluded_help")}</p>
       <ul class="plain">${state.excluded.map((p) => `<li>${esc(p.title)} <span class="badge">${esc(t(`kind_${p.kind}`))}</span>${p.price != null ? ` <span class="muted">${money(p.price, state.currency)}</span>` : ""}</li>`).join("")}</ul>
-      ${more > 0 ? `<p class="muted small">${esc(fmt("excluded_more", { n: more }))}</p>` : ""}
-    </section>`;
+      ${more > 0 ? `<p class="muted">${esc(fmt("excluded_more", { n: more }))}</p>` : ""}
+    </details>`;
   }
 
   /** Plain product list while the report is still loading (no margins yet). */
   function plainProducts() {
-    return `<section class="card"><h2>${t("products")}</h2>${state.catalog.products.map((p) => `
-      <div class="product"><div class="t">${esc(p.title)}</div><div>${money(p.price, state.currency)}</div></div>`).join("")}</section>`;
+    return `<section class="card rows"><h2>${t("products")}</h2>${state.catalog.products.map((p) => `
+      <div class="prow plain"><span class="pname">${esc(p.title)}</span><span class="pm">${money(p.price, state.currency)}</span></div>`).join("")}</section>`;
   }
 
   /** Rule-based top problems from the engine numbers and AI counts (used when the AI summary is missing). */
@@ -345,10 +403,11 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
 
   function failCard() {
     const attempts = state.catalog?.attempts || [];
-    return `<section class="card"><p class="error">${esc(state.error || t("fail_title"))}</p>
-      ${state.error ? "" : `<p>${t("fail_hint")}</p>`}
-      ${attempts.length ? `<details><summary>${t("attempts")}</summary><ul>${attempts.map((a) => `<li>${esc(a.route === "products_json" ? "/products.json" : "sitemap")}: ${esc(t(`reason_${a.code}`))}${a.status ? ` (HTTP ${a.status})` : ""}</li>`).join("")}</ul></details>` : ""}
-    </section>`;
+    const lines = attempts.map((a) => `${a.route === "products_json" ? "/products.json" : "sitemap"}: ${t(`reason_${a.code}`)}${a.status ? ` (HTTP ${a.status})` : ""}`);
+    if (state.error) {
+      return warnCard(ui, state.error, state.errorRaw ? todoFor(t, state.errorRaw) : t("todo_retry"), [detailOf(state.errorRaw), ...lines].filter(Boolean).join("\n"));
+    }
+    return warnCard(ui, t("fail_title"), t("fail_hint"), lines.join("\n"));
   }
 
   function draw() {
@@ -361,15 +420,18 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     else if (c && c.products.length) {
       if (!state.busy && state.currency && margin.state.result) {
         const stale = !preset && Boolean(ai.st.summary) && JSON.stringify(summaryBody()) !== ai.st.summaryKey;
-        h += toolbar() + banner()
-          + margin.assumptionsHtml(state.currency, pro)
-          + margin.verdictHtml(state.currency)
-          + ai.problemsHtml(fallbackProblems(), stale, !ai.st.running && !ai.st.summaryRunning)
-          + ai.risksCard(c.products, pro)
-          + (pro ? proTable() + proProducts() : simpleProducts())
-          + excludedCard()
-          + storeCard();
-      } else h += (margin.state.error ? `<section class="card"><p class="error">${esc(margin.state.error)}</p></section>` : "") + (margin.state.loading ? `<section class="card"><p class="muted">⏳ ${t("margin_loading")}</p></section>` : "") + storeCard() + plainProducts();
+        h += toolbar()
+          + `<div class="sticky">${stripHtml()}${tabsHtml()}</div>`
+          + panel("summary", banner() + ai.failureCard() + margin.verdictHtml(state.currency)
+            + ai.problemsHtml(fallbackProblems(), stale, !ai.st.running && !ai.st.summaryRunning) + storeCard())
+          + panel("products", (pro ? proTable() : "") + productRows() + excludedCard())
+          + panel("risks", ai.failureCard() + ai.risksCard(c.products, pro))
+          + panel("assumptions", margin.assumptionsHtml(state.currency, pro));
+      } else {
+        h += (margin.state.error ? warnCard(ui, t("margin_failed"), t("todo_retry"), margin.state.error) : "")
+          + (margin.state.loading ? `<section class="card"><p class="muted">⏳ ${t("margin_loading")}</p></section>` : "")
+          + storeCard() + plainProducts();
+      }
     }
     out.innerHTML = h;
     if (preset) {
@@ -379,7 +441,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
       return;
     }
     bind();
-    if (state.error || c?.route === "none") document.getElementById("csvBox").open = true;
+    if (state.error || c?.route === "none") { $("advanced").open = true; $("csvBox").open = true; }
   }
 
   function bind() {
@@ -394,12 +456,23 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     margin.bind(recompute);
     document.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { view = b.dataset.view; localStorage.setItem(VIEW_KEY, view); draw(); }));
     document.querySelectorAll("[data-best]").forEach((b) => (b.onclick = () => { showBest = b.dataset.best === "1"; draw(); }));
+    document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => {
+      tab = b.dataset.tab;
+      draw();
+      const top = $("rtop");
+      if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
+    }));
+    document.querySelectorAll("details.prow").forEach((d) => d.addEventListener("toggle", () => { if (d.open) openRows.add(d.dataset.id); else openRows.delete(d.dataset.id); }));
     document.querySelectorAll("select.bsel").forEach((s) => (s.onchange = () => { state.buckets[s.dataset.id] = s.value; recompute(); }));
     const pr = $("print");
     if (pr) pr.onclick = () => window.print();
     const sr = $("sumRefresh");
     if (sr) sr.onclick = async () => { sr.disabled = true; await ai.summarize(summaryBody()); refreshHealth(); };
   }
+
+  // Print every tab with every product open; restore afterwards.
+  window.addEventListener("beforeprint", () => document.querySelectorAll("#out details").forEach((d) => { d.dataset.wasOpen = d.open ? "1" : ""; d.open = true; }));
+  window.addEventListener("afterprint", () => document.querySelectorAll("#out details").forEach((d) => { d.open = d.dataset.wasOpen === "1"; }));
 
   if (preset) {
     state = {

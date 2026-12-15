@@ -1,6 +1,8 @@
 // Phase 4: LLM results in the report — customs buckets, risky claims, GPSR checklist, top problems.
 // The browser only orchestrates calls and renders; validation happens on the server.
 
+import { detailOf, todoFor, warnCard } from "./ui.js";
+
 const BATCH = 5;
 const PAUSE_MS = 1200;   // between batches: stay under free-tier requests-per-minute limits
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -98,21 +100,22 @@ export function createAnalysis({ api, t, esc, onChange }) {
     const base = t(k) !== k ? t(k) : `${t("ai_failed")} (${e.code})`;
     return e.httpStatus ? `${base} [HTTP ${e.httpStatus}]` : base;
   }
-  const errDetail = (e) => (e?.message ? `<div class="muted small detail">${esc(String(e.message).slice(0, 240))}</div>` : "");
 
   function statusLine() {
     if (st.running) {
       const retrying = st.notices.some((n) => n === `retry:${st.done + 1}`);
       return `<p class="muted">⏳ ${esc(fmt("ai_running", { done: st.done, total: st.total }))}${retrying ? ` · ${esc(t("ai_retrying"))}` : ""}</p>`;
     }
-    const out = [];
+    return st.notices.includes("fallback") ? `<p class="muted">ℹ ${esc(t("ai_fallback_used"))}</p>` : "";
+  }
+
+  /** Yellow card when one or more AI batches failed: one sentence, what to do, details per batch. */
+  function failureCard() {
+    if (st.running || !st.failures.length) return "";
     const analysed = Object.keys(st.byId).length;
-    for (const f of st.failures) {
-      out.push(`<p class="warn">⚠ ${esc(fmt("ai_batch_failed", { batch: f.batch, total: st.total }))}: ${esc(errLine(f))}</p>${errDetail(f)}`);
-    }
-    if (st.failures.length) out.push(`<p class="muted small">${esc(fmt("ai_analysed_n", { n: analysed }))} ${esc(t("ai_partial"))}</p>`);
-    if (st.notices.includes("fallback")) out.push(`<p class="muted small">ℹ ${esc(t("ai_fallback_used"))}</p>`);
-    return out.join("");
+    const last = st.failures[st.failures.length - 1];
+    const detail = st.failures.map((f) => `${fmt("ai_batch_failed", { batch: f.batch, total: st.total })}: ${errLine(f)} — ${detailOf(f)}`).join("\n");
+    return warnCard({ t, esc }, fmt("ai_failed_sentence", { n: analysed }), `${todoFor(t, last)} ${t("ai_partial")}`, detail);
   }
 
   /** Top problems: the LLM summary when we have it, otherwise rule-based lines from the engine numbers. */
@@ -122,12 +125,12 @@ export function createAnalysis({ api, t, esc, onChange }) {
     else if (st.summary) {
       body = `<ol class="problems">${st.summary.map((p) => `<li><strong>${SEV_ICON[p.severity] || ""} ${esc(p.title)}</strong><br>${esc(p.text)}</li>`).join("")}</ol>
         <p class="muted small">${t("ai_summary_note")}</p>`;
-      if (stale) body += `<p class="warn small">${t("ai_summary_stale")}</p>${canRefresh ? `<button type="button" class="ghost" id="sumRefresh">${t("ai_summary_refresh")}</button>` : ""}`;
+      if (stale) body += `<p class="warn">${t("ai_summary_stale")}</p>${canRefresh ? `<button type="button" class="secondary" id="sumRefresh">${t("ai_summary_refresh")}</button>` : ""}`;
     } else {
       body = `<ol class="problems">${fallback.map((p) => `<li><strong>${SEV_ICON[p.severity]} ${esc(p.title)}</strong><br>${esc(p.text)}</li>`).join("")}</ol>
         <p class="muted small">${t("problems_rule_based")}</p>
-        ${st.summaryError ? `<p class="warn small">⚠ ${esc(t("ai_summary_failed"))}: ${esc(errLine(st.summaryError))}</p>${errDetail(st.summaryError)}` : ""}
-        ${st.summaryError && canRefresh ? `<button type="button" class="ghost" id="sumRefresh">${t("ai_summary_retry")}</button>` : ""}`;
+        ${st.summaryError ? warnCard({ t, esc }, `${t("ai_summary_failed")}: ${errLine(st.summaryError)}`, todoFor(t, st.summaryError), detailOf(st.summaryError),
+          { inline: true, extra: canRefresh ? `<button type="button" class="secondary" id="sumRefresh">${t("ai_summary_retry")}</button>` : "" }) : ""}`;
     }
     return `<section class="card"><h2>${t("problems_title")}</h2>${body}</section>`;
   }
@@ -150,7 +153,7 @@ export function createAnalysis({ api, t, esc, onChange }) {
     const rs = products.map((p) => ({ p, r: st.byId[p.id] })).filter((x) => x.r);
     if (!rs.length) {
       if (st.running) return `<section class="card"><h2>${t("risks_title")}</h2>${statusLine()}</section>`;
-      return st.error ? `<section class="card"><h2>${t("risks_title")}</h2>${statusLine()}</section>` : "";
+      return `<section class="card"><h2>${t("risks_title")}</h2><p class="muted">${t(st.failures.length ? "risks_none_failed" : "risks_none")}</p></section>`;
     }
     const c = counts(products);
     const flagged = rs.filter((x) => x.r.claims.length).sort((a, b) => b.r.claims.length - a.r.claims.length);
@@ -165,5 +168,5 @@ export function createAnalysis({ api, t, esc, onChange }) {
     </section>`;
   }
 
-  return { st, reset, run, errLine, counts, summarize, statusLine, problemsHtml, risksCard, claimsList, gpsrLine, result: (id) => st.byId[id] };
+  return { st, reset, run, errLine, failureCard, counts, summarize, statusLine, problemsHtml, risksCard, claimsList, gpsrLine, result: (id) => st.byId[id] };
 }

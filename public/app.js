@@ -36,7 +36,7 @@ export function onRender(fn) { renderers.push(fn); }
 function render() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
-  $("lang").textContent = lang === "en" ? "TR" : "EN";
+  document.querySelectorAll("button.lang").forEach((b) => { b.classList.toggle("on", b.dataset.lang === lang); b.setAttribute("aria-pressed", String(b.dataset.lang === lang)); });
   document.title = t("app_title");
   renderStatus();
   renderers.forEach((fn) => fn());
@@ -44,7 +44,7 @@ function render() {
 
 let health = null;
 function renderStatus() {
-  if (!health) return;
+  if (!health || !$("status")) return;
   const parts = [`${t("status_llm")}: ${health.llmPrimaryConfigured ? t("configured") : t("not_configured")}${health.llmFallbackConfigured ? ` (+${t("fallback")})` : ""}`];
   if (health.llmToday && health.llmToday.used != null) parts.push(`${t("llm_today")}: ${health.llmToday.used}/${health.llmToday.limit}`);
   if (health.limitsEnabled) {
@@ -52,7 +52,8 @@ function renderStatus() {
     parts.push(`${t("limits")}: ${u.usedIp}/${u.limits.perIpPerDay}`);
   } else parts.push(t("limits_off"));
   if (health.demoMode) parts.push(t("demo_mode"));
-  $("status").textContent = parts.join(" · ");
+  const el = $("status");
+  if (el) el.textContent = parts.join(" · ");
 }
 
 export async function refreshHealth() {
@@ -81,8 +82,10 @@ $("loginForm").addEventListener("submit", (e) => {
   localStorage.setItem(CODE_KEY, $("code").value.trim());
   tryEnter();
 });
-$("logout").onclick = () => { localStorage.removeItem(CODE_KEY); showLogin(); };
-$("lang").onclick = () => { lang = lang === "en" ? "tr" : "en"; localStorage.setItem(LANG_KEY, lang); render(); };
+document.addEventListener("click", (e) => {
+  if (e.target.closest?.("#logout")) { localStorage.removeItem(CODE_KEY); showLogin(); }
+});
+document.querySelectorAll("button.lang").forEach((b) => (b.onclick = () => { lang = b.dataset.lang; localStorage.setItem(LANG_KEY, lang); render(); }));
 
 STR = await (await fetch("/i18n.json")).json();
 mountReport({ api, t, getLang, onRender, refreshHealth });

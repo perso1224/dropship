@@ -18,9 +18,9 @@ mountReport({ api, t, getLang, onRender: (fn) => renderers.push(fn), refreshHeal
 function render() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
-  document.getElementById("lang").textContent = lang === "en" ? "TR" : "EN";
+  document.querySelectorAll("button.lang").forEach((b) => { b.classList.toggle("on", b.dataset.lang === lang); b.setAttribute("aria-pressed", String(b.dataset.lang === lang)); });
   document.title = t("sample_page_title");
   renderers.forEach((fn) => fn());
 }
-document.getElementById("lang").onclick = () => { lang = lang === "en" ? "tr" : "en"; localStorage.setItem(LANG_KEY, lang); render(); };
+document.querySelectorAll("button.lang").forEach((b) => (b.onclick = () => { lang = b.dataset.lang; localStorage.setItem(LANG_KEY, lang); render(); }));
 render();
