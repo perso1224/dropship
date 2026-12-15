@@ -4,7 +4,7 @@
   "checked_on": "2026-12-15",
   "confidence": "low",
   "verified_from_official_source": false,
-  "vat_rate": 0.20,
+  "vat_rate": 0.2,
   "low_value_threshold": 135,
   "low_value_rule": "duty_free",
   "flat_item_duty": 0,
@@ -22,7 +22,8 @@
     "vat_rate": "low",
     "low_value_threshold": "low",
     "flat_item_duty": "low",
-    "duty_by_bucket": "low"
+    "duty_by_bucket": "low",
+    "low_value_rule_ends_by": "low"
   },
   "source": [
     {
@@ -39,7 +40,8 @@
     }
   ],
   "notes": [
-    "Threshold believed unchanged at GBP 135 as of this check. The UK government has announced a review of the low-value import relief; check GOV.UK for an end date before the event.",
+    "The GBP 135 low-value relief is still in force (owner check 2026-12-15) but is to be removed by October 2028 at the latest. After that, duty will apply from the first pound; update low_value_rule then.",
     "Up to GBP 135: no customs duty, 20% VAT collected by the seller at sale (UK VAT registration needed). Above GBP 135: duty by tariff code plus import VAT."
-  ]
+  ],
+  "low_value_rule_ends_by": "2028-10"
 }

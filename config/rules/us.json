@@ -9,14 +9,14 @@
   "low_value_rule": "none",
   "flat_item_duty": 0,
   "duty_by_bucket": {
-    "general": 0.30,
-    "electronics": 0.30,
-    "apparel": 0.45,
-    "footwear": 0.40,
-    "home_goods": 0.30,
-    "toys": 0.20,
-    "beauty": 0.30,
-    "jewelry": 0.35
+    "general": 0.225,
+    "electronics": 0.225,
+    "apparel": 0.375,
+    "footwear": 0.325,
+    "home_goods": 0.225,
+    "toys": 0.125,
+    "beauty": 0.225,
+    "jewelry": 0.275
   },
   "origin_assumed": "CN",
   "field_confidence": {
@@ -37,12 +37,28 @@
       "publisher": "U.S. International Trade Commission, Harmonized Tariff Schedule",
       "url": "https://hts.usitc.gov/",
       "status": "not re-checked"
+    },
+    {
+      "what": "IEEPA additional duties no longer applied; additional 12.5% under Section 301 on China-origin goods (on top of the earlier Section 301 lists and the MFN rate)",
+      "publisher": "American Bar Association (ABA) and Congressional Research Service (CRS) reports",
+      "url": "https://www.congress.gov/crs-products",
+      "status": "checked by the project owner on 2026-12-15 from ABA and CRS reports; exact report titles not recorded; confidence low"
     }
   ],
   "notes": [
     "Every low-value parcel pays duty: no threshold is applied.",
-    "duty_by_bucket is a ROUGH TOTAL effective rate for goods made in China (origin_assumed): typical MFN rate for the bucket + Section 301 (7.5-25%) + IEEPA additional duties (as last known: about 20% combined). IEEPA duties have been legally contested and changed several times; this is the most uncertain number in the app. Edit it to your supplier's real landed duty.",
+    "duty_by_bucket is a ROUGH TOTAL effective rate for goods made in China (origin_assumed): typical MFN rate for the bucket + earlier Section 301 lists (7.5-25%) + an additional 12.5% under Section 301. IEEPA duties are no longer included (owner check 2026-12-15, ABA/CRS). Totals are about 7.5 points lower than the previous version that included ~20% IEEPA. Edit to your supplier's real landed duty.",
     "There is no VAT. State sales tax is charged on top of the price and passed through, so it is not deducted from the margin.",
     "Carrier brokerage / customs processing fees per parcel are not included; add them to the shipping assumption if your carrier charges them."
-  ]
+  ],
+  "previous_duty_by_bucket_with_ieepa": {
+    "general": 0.3,
+    "electronics": 0.3,
+    "apparel": 0.45,
+    "footwear": 0.4,
+    "home_goods": 0.3,
+    "toys": 0.2,
+    "beauty": 0.3,
+    "jewelry": 0.35
+  }
 }

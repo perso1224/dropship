@@ -5,7 +5,7 @@ const MARKETS = ["US", "EU", "UK"];
 const DOT = { green: "🟢", yellow: "🟡", red: "🔴" };
 
 export function createMargin({ api, t, esc, onChange }) {
-  const st = { overrides: { markets: {} }, result: null, loading: false, error: null, key: "" };
+  const st = { overrides: { markets: {}, enabledFees: null }, result: null, loading: false, error: null, key: "" };
 
   const loc = () => (document.documentElement.lang === "tr" ? "tr-TR" : "en-US");
   const pct = (x) => (x == null ? "–" : new Intl.NumberFormat(loc(), { style: "percent", maximumFractionDigits: 0 }).format(x));
@@ -60,14 +60,28 @@ export function createMargin({ api, t, esc, onChange }) {
           <li>${t("a_payment")}: ${new Intl.NumberFormat(loc(), { style: "percent", maximumFractionDigits: 1 }).format(a.paymentFeePct)} + ${money(a.paymentFeeFixed, currency)}</li>
           <li>${t("a_items")}: ${a.itemsPerOrder}</li>
           <li>${t("a_bucket")}</li>
-          <li>${t("a_fx")}: ${Object.entries(a.fxPerUsd).filter(([k]) => k !== "USD").map(([k, v]) => `1 USD = ${v} ${k}`).join(", ")}. <span class="muted">${esc(a.fxNote)}</span></li>
+          <li>${t("a_fx")}: ${Object.entries(a.fxPerUsd).filter(([k]) => k !== "USD").map(([k, v]) => `1 USD = ${new Intl.NumberFormat(loc(), { maximumFractionDigits: 4 }).format(v)} ${k}`).join(", ")}.
+            <span class="muted">${a.fx?.kind === "live" ? esc(t("fx_live").replace("{source}", a.fx.source).replace("{date}", new Date(a.fx.fetchedAt).toLocaleString(loc(), { dateStyle: "medium", timeStyle: "short" }))) : esc(t("fx_fallback") + " " + a.fxNote)}</span></li>
           ${r.markets.includes("EU") ? `<li>${t("a_eu_vat")}: ${a.euVatCountry} (${pct(r.rules.EU.vatRate)})</li>` : ""}
         </ul>
+        ${feesHtml(r)}
         <h3>${t("rules_title")}</h3>
         ${r.markets.map((m) => rulesHtml(r.rules[m])).join("")}
       </details>
       ${unverified ? `<p class="warn">⚠ ${t("rules_unverified")}</p>` : ""}
     </section>`;
+  }
+
+  function feesHtml(r) {
+    const fees = r.markets.flatMap((m) => r.rules[m].optionalFees || []);
+    if (!fees.length) return "";
+    const on = r.assumptions.enabledFees || [];
+    return `<h3>${t("fees_title")}</h3>${fees.map((f) => `
+      <label class="fee"><input type="checkbox" data-fee="${esc(f.id)}" ${on.includes(f.id) ? "checked" : ""}>
+        ${esc(t(`fee_${f.id}`).replace("{amount}", money(f.amount, f.currency)))}
+        <span class="badge low">${t("fee_unverified")}</span>
+        ${f.from ? `<span class="muted small">(${esc(t("fee_from").replace("{from}", f.from))})</span>` : ""}</label>
+      <p class="muted small">${esc(f.note)}</p>`).join("")}`;
   }
 
   function rulesHtml(x) {
@@ -76,6 +90,7 @@ export function createMargin({ api, t, esc, onChange }) {
       : t("rule_none");
     return `<div class="rule"><strong>${t(`market_${x.market}`)}</strong> — ${esc(rule)} ${t("rule_vat")}: ${pct(x.vatRate)}${x.vatCountry ? ` (${x.vatCountry})` : ""}.
       <span class="badge low">${t("confidence")}: ${t(`conf_${x.confidence}`)}</span> <span class="muted">${t("checked_on")} ${esc(x.checkedOn)}</span>
+      ${x.lowValueRuleEndsBy ? `<p class="warn small">⚠ ${esc(t("rule_ends_by").replace("{date}", x.lowValueRuleEndsBy))}</p>` : ""}
       <ul class="plain small">${x.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.publisher)}</a>: ${esc(s.what)}</li>`).join("")}</ul></div>`;
   }
 
@@ -105,7 +120,7 @@ export function createMargin({ api, t, esc, onChange }) {
   }
 
   function breakdown(p, currency) {
-    const rows = ["grossPrice", "vat", "netRevenue", "productCost", "shipping", "duty", "paymentFee", "refundAllowance", "profitBeforeAds", "cac", "profitAfterCac"];
+    const rows = ["grossPrice", "vat", "netRevenue", "productCost", "shipping", "duty", "paymentFee", "otherFees", "refundAllowance", "profitBeforeAds", "cac", "profitAfterCac"];
     const ms = Object.keys(p.byMarket);
     return `<div class="scroll"><table class="atable"><tr><th></th>${ms.map((m) => `<th>${m}</th>`).join("")}</tr>
       ${rows.map((k) => `<tr><th>${t(`b_${k}`)}</th>${ms.map((m) => `<td>${money(p.byMarket[m][k], currency)}</td>`).join("")}</tr>`).join("")}
@@ -120,6 +135,14 @@ export function createMargin({ api, t, esc, onChange }) {
       slider.oninput = () => { document.getElementById("markupVal").textContent = x1(Number(slider.value)); };
       slider.onchange = () => { st.overrides.markup = Number(slider.value); recompute(); };
     }
+    document.querySelectorAll("input[data-fee]").forEach((el) => {
+      el.onchange = () => {
+        const cur = new Set(st.overrides.enabledFees ?? st.result?.assumptions.enabledFees ?? []);
+        if (el.checked) cur.add(el.dataset.fee); else cur.delete(el.dataset.fee);
+        st.overrides.enabledFees = [...cur];
+        recompute();
+      };
+    });
     document.querySelectorAll("input.num[data-m]").forEach((el) => {
       el.onchange = () => {
         const v = Number(el.value);
@@ -131,7 +154,7 @@ export function createMargin({ api, t, esc, onChange }) {
     });
   }
 
-  function reset() { st.overrides = { markets: {} }; st.result = null; st.key = ""; st.error = null; }
+  function reset() { st.overrides = { markets: {}, enabledFees: null }; st.result = null; st.key = ""; st.error = null; }
 
   return { compute, assumptionsHtml, verdictHtml, productLines, bind, reset, state: st };
 }

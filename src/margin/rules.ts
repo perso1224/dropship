@@ -46,6 +46,24 @@ export function validateRules(raw: unknown, market: Market): MarketRules {
     if (r.confidence !== "low") bad("confidence must be low while verified_from_official_source is false");
     for (const [k, v] of Object.entries(fc)) if (v !== "low") bad(`field_confidence.${k} must be low while unverified`);
   }
+  if (r.low_value_rule_ends_by !== undefined && (typeof r.low_value_rule_ends_by !== "string" || !/^\d{4}-\d{2}(-\d{2})?$/.test(r.low_value_rule_ends_by))) {
+    bad("low_value_rule_ends_by must be YYYY-MM or YYYY-MM-DD");
+  }
+  if (r.optional_fees !== undefined) {
+    if (!Array.isArray(r.optional_fees)) bad("optional_fees must be an array");
+    const ids = new Set<string>();
+    for (const f of r.optional_fees as Record<string, unknown>[]) {
+      if (typeof f.id !== "string" || !/^[a-z0-9_]{1,40}$/.test(f.id) || ids.has(f.id)) bad("optional_fees: id must be unique snake_case");
+      ids.add(f.id as string);
+      if (typeof f.amount !== "number" || !(f.amount >= 0) || f.amount > 1000) bad(`optional_fees.${f.id}: amount invalid`);
+      if (typeof f.currency !== "string" || !/^[A-Z]{3}$/.test(f.currency)) bad(`optional_fees.${f.id}: currency invalid`);
+      if (f.per !== "parcel") bad(`optional_fees.${f.id}: per must be "parcel"`);
+      if (f.applies_to !== "low_value" && f.applies_to !== "all") bad(`optional_fees.${f.id}: applies_to invalid`);
+      if (typeof f.default_enabled !== "boolean") bad(`optional_fees.${f.id}: default_enabled must be boolean`);
+      if (typeof f.status !== "string" || typeof f.note !== "string") bad(`optional_fees.${f.id}: status and note required`);
+    }
+    if (!fc || !CONF.includes(fc.optional_fees as string)) bad("field_confidence.optional_fees missing");
+  }
   if (r.vat_country !== undefined) {
     const by = r.vat_rates_by_country as Record<string, number> | undefined;
     if (!by || by[r.vat_country as string] !== r.vat_rate) bad("vat_rate must equal vat_rates_by_country[vat_country]");
@@ -67,6 +85,11 @@ export function withVatCountry(rules: MarketRules, country: string): MarketRules
 }
 
 export const DEFAULTS = defaultsJson;
+
+/** Fee ids that are on by default in the given rules. */
+export function defaultEnabledFees(rules: Record<Market, MarketRules>): string[] {
+  return MARKETS.flatMap((m) => (rules[m].optional_fees ?? []).filter((f) => f.default_enabled).map((f) => f.id));
+}
 
 /** Defaults converted into store-currency cents. Throws FxMissing for an unknown currency. */
 export function defaultAssumptions(storeCurrency: string, fxPerUsd: Record<string, number> = DEFAULTS.fx_per_usd): Assumptions {
@@ -92,5 +115,6 @@ export function defaultAssumptions(storeCurrency: string, fxPerUsd: Record<strin
     fxPerUsd: { ...fxPerUsd },
     greenAbove: DEFAULTS.traffic_light.green_above,
     redBelow: DEFAULTS.traffic_light.red_below,
+    enabledFees: [],
   };
 }

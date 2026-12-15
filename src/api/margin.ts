@@ -8,7 +8,9 @@
  */
 import { apiError, json } from "../lib/http";
 import { readJson } from "../lib/body";
-import { RULES, defaultAssumptions, withVatCountry, DEFAULTS } from "../margin/rules";
+import { RULES, defaultAssumptions, defaultEnabledFees, withVatCountry, DEFAULTS } from "../margin/rules";
+import { getFx, type FxInfo } from "../lib/fx";
+import type { Env } from "../lib/env";
 import { computeStore, markupSensitivity, rankByMargin } from "../margin/store";
 import { FxMissing, toCents, fromCents } from "../margin/money";
 import { BUCKETS, MARKETS, type Assumptions, type Bucket, type Market, type MarginInput, type MarginResult, type MarketRules } from "../margin/types";
@@ -40,6 +42,7 @@ export function applyOverrides(a: Assumptions, o: Record<string, unknown> | unde
     const r = num(v, 0.0001, 100000);
     if (/^[A-Z]{3}$/.test(k) && r !== undefined) out.fxPerUsd[k] = r;
   }
+  if (Array.isArray(o.enabledFees)) out.enabledFees = o.enabledFees.filter((x): x is string => typeof x === "string").slice(0, 10);
   const ms = o.markets as Record<string, Record<string, unknown>> | undefined;
   if (ms && typeof ms === "object") for (const m of MARKETS) {
     const x = ms[m];
@@ -56,7 +59,7 @@ export function applyOverrides(a: Assumptions, o: Record<string, unknown> | unde
   return out;
 }
 
-const moneyFields = ["grossPrice", "vat", "netRevenue", "productCost", "shipping", "duty", "paymentFee", "refundAllowance", "profitBeforeAds", "breakEvenCac", "cac", "profitAfterCac"] as const;
+const moneyFields = ["grossPrice", "vat", "netRevenue", "productCost", "shipping", "duty", "paymentFee", "otherFees", "refundAllowance", "profitBeforeAds", "breakEvenCac", "cac", "profitAfterCac"] as const;
 
 /** Cents -> units for the answer. */
 function toUnits(r: MarginResult) {
@@ -72,10 +75,12 @@ function rulesInfo(r: MarketRules) {
     vatCountries: r.vat_rates_by_country ? Object.keys(r.vat_rates_by_country) : [],
     lowValueThreshold: r.low_value_threshold, lowValueRule: r.low_value_rule, flatItemDuty: r.flat_item_duty,
     dutyByBucket: r.duty_by_bucket, sources: r.source, notes: r.notes, originAssumed: r.origin_assumed ?? null,
+    lowValueRuleEndsBy: r.low_value_rule_ends_by ?? null,
+    optionalFees: (r.optional_fees ?? []).map((f) => ({ id: f.id, amount: f.amount, currency: f.currency, per: f.per, appliesTo: f.applies_to, from: f.from ?? null, status: f.status, note: f.note, defaultEnabled: f.default_enabled })),
   };
 }
 
-export async function margin(request: Request): Promise<Response> {
+export async function margin(request: Request, env: Env = {}, deps: { fetchFn?: typeof fetch; fx?: FxInfo } = {}): Promise<Response> {
   const body = (await readJson(request, 200_000)) as Body | null;
   if (!body) return apiError("bad_request", "invalid or too large body", 400);
   const currency = typeof body.currency === "string" && /^[A-Z]{3}$/.test(body.currency) ? body.currency : null;
@@ -96,15 +101,17 @@ export async function margin(request: Request): Promise<Response> {
   if (!markets.length) return apiError("bad_request", "no valid market", 400);
 
   let a: Assumptions;
+  let fxInfo: FxInfo;
   try {
     // Exchange-rate overrides must apply before defaults are converted into the store currency.
-    const fx: Record<string, number> = { ...DEFAULTS.fx_per_usd };
+    fxInfo = deps.fx ?? (await getFx({ kv: env.USAGE_KV, fetchFn: deps.fetchFn }));
+    const fx: Record<string, number> = { ...fxInfo.rates };
     const fxIn = body.assumptions?.fxPerUsd as Record<string, unknown> | undefined;
     if (fxIn && typeof fxIn === "object") for (const [k, v] of Object.entries(fxIn)) {
       const r = num(v, 0.0001, 100000);
       if (/^[A-Z]{3}$/.test(k) && r !== undefined) fx[k] = r;
     }
-    a = applyOverrides(defaultAssumptions(currency, fx), body.assumptions);
+    a = applyOverrides({ ...defaultAssumptions(currency, fx), enabledFees: defaultEnabledFees(RULES) }, body.assumptions);
   } catch (e) {
     if (e instanceof FxMissing) return apiError("fx_missing", `${e.message}; add it to the exchange rates`, 400);
     throw e;
@@ -127,7 +134,9 @@ export async function margin(request: Request): Promise<Response> {
     skipped,
     assumptions: {
       markup: a.markup, refundRate: a.refundRate, paymentFeePct: a.paymentFeePct, paymentFeeFixed: fromCents(a.paymentFeeFixed),
-      itemsPerOrder: a.itemsPerOrder, fxPerUsd: a.fxPerUsd, fxNote: DEFAULTS.fx_note, euVatCountry: rules.EU.vat_country ?? null,
+      itemsPerOrder: a.itemsPerOrder, fxPerUsd: a.fxPerUsd, fxNote: DEFAULTS.fx_note,
+      fx: { kind: fxInfo.kind, source: fxInfo.source, fetchedAt: fxInfo.fetchedAt, overridden: Object.keys((body.assumptions?.fxPerUsd as object) ?? {}).length > 0 },
+      enabledFees: a.enabledFees, euVatCountry: rules.EU.vat_country ?? null,
       markets: Object.fromEntries(MARKETS.map((m) => [m, { ...a.markets[m], shipping: fromCents(a.markets[m].shipping), cac: fromCents(a.markets[m].cac) }])),
       greenAbove: a.greenAbove, redBelow: a.redBelow,
     },

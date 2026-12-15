@@ -16,6 +16,22 @@ export interface SourceRef {
   status: string;
 }
 
+/** An extra per-parcel charge that is not (yet) certain. Off unless the user switches it on. */
+export interface OptionalFee {
+  id: string;
+  amount: number;
+  /** Currency of `amount`. */
+  currency: string;
+  per: "parcel";
+  /** "low_value": only parcels at or below the market's low-value threshold. */
+  applies_to: "low_value" | "all";
+  /** YYYY-MM or YYYY-MM-DD the fee would start. Informational. */
+  from?: string;
+  default_enabled: boolean;
+  status: string;
+  note: string;
+}
+
 /** config/rules/{us,eu,uk}.json */
 export interface MarketRules {
   market: Market;
@@ -38,6 +54,9 @@ export interface MarketRules {
   source: SourceRef[];
   notes: string[];
   origin_assumed?: string;
+  /** YYYY-MM by which the low-value rule is expected to end (informational). */
+  low_value_rule_ends_by?: string;
+  optional_fees?: OptionalFee[];
 }
 
 export type DutyPayer = "seller" | "customer";
@@ -65,6 +84,8 @@ export interface Assumptions {
   fxPerUsd: Record<string, number>;
   greenAbove: number;
   redBelow: number;
+  /** Ids of rules' optional_fees the user switched on. */
+  enabledFees: string[];
 }
 
 export interface MarginInput {
@@ -94,6 +115,8 @@ export interface MarginResult {
   /** Ad valorem rate used, or null for flat / duty-free. */
   dutyRate: number | null;
   paymentFee: Cents;
+  /** Enabled optional fees (e.g. a proposed per-parcel handling fee), per item. */
+  otherFees: Cents;
   refundAllowance: Cents;
   profitBeforeAds: Cents;
   /** Most the seller can pay per customer for ads and still break even (0 when there is no profit). */

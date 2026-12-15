@@ -61,3 +61,4 @@ ul.plain { padding-left: 1.1rem; margin: .5rem 0; }
 .vh { font-size: 1.1rem; margin-bottom: .2rem; }
 .mlines { margin-top: .4rem; }
 .mline { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; padding: .15rem 0; }
+label.fee { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; margin:.4rem 0 0; }

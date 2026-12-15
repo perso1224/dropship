@@ -8,8 +8,9 @@
  *   product cost     = gross / markup                     (markup = selling price / product cost; one cost per product)
  *   duty             = by market rule (see dutyFor), 0 when the customer pays duty (DAP)
  *   payment fee      = gross x pct + fixed                (charged on what the customer pays)
+ *   other fees       = enabled optional per-parcel fees / items per order (off by default)
  *   refund allowance = net revenue x refund rate
- *   profit before ads = net revenue - cost - shipping - duty - payment fee - refund allowance
+ *   profit before ads = net revenue - cost - shipping - duty - payment fee - other fees - refund allowance
  *   break-even CAC   = max(profit before ads, 0)
  *   margin after CAC = (profit before ads - CAC) / net revenue
  *   light: green if margin > greenAbove, red if margin < redBelow, otherwise yellow
@@ -24,6 +25,30 @@ export function trafficLight(margin: number | null, greenAbove = 0.15, redBelow 
   return "yellow";
 }
 
+/** True when the goods value (store cents) is at or below the market's low-value threshold. */
+export function isLowValue(customsValue: Cents, rules: MarketRules, a: Pick<Assumptions, "storeCurrency" | "fxPerUsd">): boolean {
+  if (rules.low_value_rule === "none") return false;
+  return convert(customsValue / 100, a.storeCurrency, rules.currency, a.fxPerUsd) <= rules.low_value_threshold;
+}
+
+/** Enabled optional per-parcel fees for one item, store cents. Returns the ids that applied. */
+export function optionalFeesFor(
+  customsValue: Cents,
+  rules: MarketRules,
+  a: Pick<Assumptions, "storeCurrency" | "fxPerUsd" | "itemsPerOrder" | "enabledFees">,
+): { total: Cents; applied: string[] } {
+  let total = 0;
+  const applied: string[] = [];
+  for (const f of rules.optional_fees ?? []) {
+    if (!a.enabledFees.includes(f.id)) continue;
+    if (f.applies_to === "low_value" && !isLowValue(customsValue, rules, a)) continue;
+    const perParcel = convert(f.amount, f.currency, a.storeCurrency, a.fxPerUsd) * 100;
+    total += roundCents(perParcel / Math.max(1, a.itemsPerOrder));
+    applied.push(f.id);
+  }
+  return { total, applied };
+}
+
 /** Duty for one order line. `customsValue` = goods value excl. VAT, store cents. */
 export function dutyFor(
   customsValue: Cents,
@@ -31,8 +56,7 @@ export function dutyFor(
   bucket: MarginInput["bucket"],
   a: Pick<Assumptions, "storeCurrency" | "fxPerUsd" | "itemsPerOrder">,
 ): { duty: Cents; mode: DutyMode; rate: number | null } {
-  const valueInMarketCcy = convert(customsValue / 100, a.storeCurrency, rules.currency, a.fxPerUsd);
-  const low = rules.low_value_rule !== "none" && valueInMarketCcy <= rules.low_value_threshold;
+  const low = isLowValue(customsValue, rules, a);
   if (low && rules.low_value_rule === "duty_free") return { duty: 0, mode: "duty_free", rate: null };
   if (low && rules.low_value_rule === "flat_item_duty") {
     // One tariff line per order line; the flat duty is shared by the items of that line.
@@ -65,8 +89,10 @@ export function computeMargin(p: MarginInput, market: Market, rules: MarketRules
   }
 
   const paymentFee = roundCents(gross * a.paymentFeePct) + a.paymentFeeFixed;
+  const fees = optionalFeesFor(net, rules, a);
+  for (const id of fees.applied) notes.push(`fee_${id}`);
   const refundAllowance = roundCents(net * a.refundRate);
-  const profitBeforeAds = net - productCost - m.shipping - duty - paymentFee - refundAllowance;
+  const profitBeforeAds = net - productCost - m.shipping - duty - paymentFee - fees.total - refundAllowance;
   const profitAfterCac = profitBeforeAds - m.cac;
   const marginAfterCac = net > 0 ? profitAfterCac / net : null;
 
@@ -82,6 +108,7 @@ export function computeMargin(p: MarginInput, market: Market, rules: MarketRules
     dutyMode,
     dutyRate: d.rate,
     paymentFee,
+    otherFees: fees.total,
     refundAllowance,
     profitBeforeAds,
     breakEvenCac: Math.max(profitBeforeAds, 0),

@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
+import { resetFxMemo } from "../src/lib/fx";
+import { fakeFetch } from "./helpers";
 import { applyOverrides } from "../src/api/margin";
 import { defaultAssumptions } from "../src/margin/rules";
 import type { Env } from "../src/lib/env";
@@ -13,6 +15,14 @@ const products = [
   { id: "lamp", title: "Desk Lamp", price: 59 },
   { id: "noprice", title: "No price", price: null },
 ];
+
+const LIVE = { result: "success", base_code: "USD", rates: { USD: 1, EUR: 0.9, GBP: 0.78, TRY: 49.2, CAD: 1.4, AUD: 1.5 } };
+
+beforeEach(() => {
+  resetFxMemo();
+  vi.stubGlobal("fetch", fakeFetch({ "https://open.er-api.com/v6/latest/USD": JSON.stringify(LIVE) }).impl);
+});
+afterEach(() => vi.unstubAllGlobals());
 
 describe("POST /api/margin", () => {
   it("computes every market with defaults, in currency units, labelled as estimates", async () => {
@@ -52,6 +62,37 @@ describe("POST /api/margin", () => {
     expect(((await r.json()) as any).error.code).toBe("fx_missing");
     const ok = await post({ currency: "JPY", products, assumptions: { fxPerUsd: { JPY: 150 } } });
     expect(ok.status).toBe(200);
+  });
+
+  it("uses the live daily rates and says so", async () => {
+    const j = await (await post({ currency: "TRY", products })).json() as any;
+    expect(j.assumptions.fxPerUsd.TRY).toBe(49.2);
+    expect(j.assumptions.fx).toMatchObject({ kind: "live", source: "open.er-api.com", overridden: false });
+  });
+
+  it("falls back to the config rates when no provider answers", async () => {
+    vi.stubGlobal("fetch", fakeFetch({}).impl);
+    const j = await (await post({ currency: "TRY", products })).json() as any;
+    expect(j.assumptions.fxPerUsd.TRY).toBe(48);
+    expect(j.assumptions.fx.kind).toBe("fallback");
+  });
+
+  it("the EU parcel fee is off by default and costs EUR 2 per parcel when switched on", async () => {
+    const one = [{ id: "a", title: "A", price: 29.9 }];
+    const off = await (await post({ currency: "EUR", products: one, markets: ["EU"] })).json() as any;
+    expect(off.assumptions.enabledFees).toEqual([]);
+    expect(off.products[0].byMarket.EU.otherFees).toBe(0);
+    expect(off.rules.EU.optionalFees[0]).toMatchObject({ id: "eu_parcel_handling_fee", amount: 2, defaultEnabled: false });
+    expect(off.rules.EU.optionalFees[0].status).toMatch(/NOT verified/);
+    const on = await (await post({ currency: "EUR", products: one, markets: ["EU"], assumptions: { enabledFees: ["eu_parcel_handling_fee"] } })).json() as any;
+    expect(on.products[0].byMarket.EU.otherFees).toBe(2);
+    expect(on.products[0].byMarket.EU.profitBeforeAds).toBeCloseTo(off.products[0].byMarket.EU.profitBeforeAds - 2, 6);
+    expect(on.products[0].byMarket.EU.notes).toContain("fee_eu_parcel_handling_fee");
+  });
+
+  it("reports the UK low-value end date", async () => {
+    const j = await (await post({ currency: "GBP", products, markets: ["UK"] })).json() as any;
+    expect(j.rules.UK.lowValueRuleEndsBy).toBe("2028-10");
   });
 
   it("ignores out-of-range overrides", () => {

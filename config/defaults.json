@@ -4,14 +4,46 @@
   "markup": 2.5,
   "refund_rate": 0.05,
   "payment_fee_pct": 0.029,
-  "payment_fee_fixed_usd": 0.30,
+  "payment_fee_fixed_usd": 0.3,
   "items_per_order": 1,
   "markets": {
-    "US": { "shipping_usd": 6, "cac_usd": 15, "prices_include_vat": false, "duty_payer": "seller" },
-    "EU": { "shipping_usd": 7, "cac_usd": 15, "prices_include_vat": true, "duty_payer": "seller" },
-    "UK": { "shipping_usd": 7, "cac_usd": 15, "prices_include_vat": true, "duty_payer": "seller" }
+    "US": {
+      "shipping_usd": 6,
+      "cac_usd": 15,
+      "prices_include_vat": false,
+      "duty_payer": "seller"
+    },
+    "EU": {
+      "shipping_usd": 7,
+      "cac_usd": 15,
+      "prices_include_vat": true,
+      "duty_payer": "seller"
+    },
+    "UK": {
+      "shipping_usd": 7,
+      "cac_usd": 15,
+      "prices_include_vat": true,
+      "duty_payer": "seller"
+    }
   },
-  "fx_per_usd": { "USD": 1, "EUR": 0.86, "GBP": 0.75, "TRY": 42, "CAD": 1.38, "AUD": 1.52 },
-  "fx_note": "Approximate exchange rates from memory (late 2025), low confidence. Edit before the event; no live rates are fetched.",
-  "traffic_light": { "green_above": 0.15, "red_below": 0 }
+  "fx_per_usd": {
+    "USD": 1,
+    "EUR": 0.86,
+    "GBP": 0.75,
+    "TRY": 48,
+    "CAD": 1.38,
+    "AUD": 1.52
+  },
+  "fx_note": "Fallback rates only, used when the daily live rates cannot be fetched. TRY updated to 48 (owner: 47-50 in Dec 2026); others approximate. Low confidence.",
+  "traffic_light": {
+    "green_above": 0.15,
+    "red_below": 0
+  },
+  "fx_live": {
+    "cache_hours": 24,
+    "providers": [
+      "https://open.er-api.com/v6/latest/USD",
+      "https://api.frankfurter.dev/v1/latest?base=USD"
+    ]
+  }
 }

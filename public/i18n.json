@@ -177,7 +177,15 @@
     "duty_paid_by_customer": "customer pays",
     "market_US": "US",
     "market_EU": "EU",
-    "market_UK": "UK"
+    "market_UK": "UK",
+    "b_otherFees": "Extra fees (optional)",
+    "fx_live": "Live rates: {source}, fetched {date} (refreshed once a day).",
+    "fx_fallback": "Live rates unavailable: using the default rates.",
+    "fees_title": "Optional fees",
+    "fee_eu_parcel_handling_fee": "EU: include the {amount} handling fee per low-value parcel",
+    "fee_unverified": "not verified",
+    "fee_from": "proposed start: {from}",
+    "rule_ends_by": "This relief is expected to end by {date} at the latest."
   },
   "tr": {
     "app_title": "Mağaza Gerçeklik Testi",
@@ -357,6 +365,14 @@
     "duty_paid_by_customer": "müşteri öder",
     "market_US": "ABD",
     "market_EU": "AB",
-    "market_UK": "BK"
+    "market_UK": "BK",
+    "b_otherFees": "Ek ücretler (opsiyonel)",
+    "fx_live": "Güncel kur: {source}, {date} tarihinde çekildi (günde bir kez yenilenir).",
+    "fx_fallback": "Canlı kur alınamadı: varsayılan kurlar kullanılıyor.",
+    "fees_title": "Opsiyonel ücretler",
+    "fee_eu_parcel_handling_fee": "AB: düşük değerli koli başı {amount} işlem ücretini dahil et",
+    "fee_unverified": "doğrulanmadı",
+    "fee_from": "önerilen başlangıç: {from}",
+    "rule_ends_by": "Bu muafiyetin en geç {date} itibarıyla kalkması bekleniyor."
   }
 }

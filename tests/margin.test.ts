@@ -23,7 +23,7 @@ function assumptions(storeCurrency: string, over: Partial<Assumptions> = {}): As
       EU: { shipping: 600, cac: 1500, pricesIncludeVat: true, dutyPayer: "seller" },
       UK: { shipping: 500, cac: 1500, pricesIncludeVat: true, dutyPayer: "seller" },
     },
-    fxPerUsd: FX, greenAbove: 0.15, redBelow: 0, ...over,
+    fxPerUsd: FX, greenAbove: 0.15, redBelow: 0, enabledFees: [], ...over,
   };
 }
 
@@ -107,6 +107,35 @@ describe("golden cases (hand-calculated)", () => {
   it("rejects invalid inputs", () => {
     expect(() => computeMargin(item(19.99 as number), "US", rules.US, assumptions("USD"))).toThrow(RangeError);
     expect(() => computeMargin(item(100), "US", rules.US, assumptions("USD", { markup: 0 }))).toThrow(RangeError);
+  });
+});
+
+describe("optional fees", () => {
+  const eu = { ...rules.EU, optional_fees: [{ id: "eu_parcel_handling_fee", amount: 2, currency: "EUR", per: "parcel", applies_to: "low_value", default_enabled: false, status: "proposed; NOT verified", note: "n" }] } as MarketRules;
+
+  it("cost nothing unless enabled", () => {
+    const r = computeMargin(item(2990), "EU", eu, assumptions("EUR"));
+    expect(r.otherFees).toBe(0);
+    expect(r.profitBeforeAds).toBe(178);
+  });
+
+  it("apply per parcel, shared over items, only to low-value parcels", () => {
+    const on = assumptions("EUR", { enabledFees: ["eu_parcel_handling_fee"] });
+    const r = computeMargin(item(2990), "EU", eu, on);
+    expect(r).toMatchObject({ otherFees: 200, profitBeforeAds: -22 });
+    expect(r.notes).toContain("fee_eu_parcel_handling_fee");
+    expect(computeMargin(item(2990), "EU", eu, { ...on, itemsPerOrder: 4 }).otherFees).toBe(50);
+    expect(computeMargin(item(20000), "EU", eu, on).otherFees).toBe(0);
+    // EUR 2 in a USD store at 0.86 EUR/USD = USD 2.33
+    expect(computeMargin(item(2990), "EU", eu, assumptions("USD", { enabledFees: ["eu_parcel_handling_fee"] })).otherFees).toBe(233);
+  });
+
+  it("are validated", () => {
+    const bad = (f: object) => () => validateRules({ ...RULES.EU, optional_fees: [{ ...RULES.EU.optional_fees![0], ...f }] }, "EU");
+    expect(bad({ per: "item" })).toThrow(RulesInvalid);
+    expect(bad({ amount: -1 })).toThrow(RulesInvalid);
+    expect(bad({ default_enabled: "no" })).toThrow(RulesInvalid);
+    expect(() => validateRules({ ...RULES.UK, low_value_rule_ends_by: "Oct 2028" }, "UK")).toThrow(RulesInvalid);
   });
 });
 

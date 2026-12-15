@@ -69,5 +69,6 @@ Build logs: Worker → **Deployments** (or **Builds**) → the build → **View 
 | "Erişim kodu ayarlanmadı" | `ACCESS_CODE` is missing or shorter than 8 characters (step 2). |
 | "Günlük limitler kapalı" | The KV binding is missing. Check Worker → **Settings → Bindings** for `USAGE_KV`. If it is missing, use the "Build fails while creating KV" fix. |
 | "Kullanım sayacı sorunu" / storage error | KV refused a write (too many writes at once, or the free daily write quota is used up). The request still runs; counts may be low for that day. If it repeats every day, tell Claude. |
+| Report says "Canlı kur alınamadı" | The free exchange-rate APIs (open.er-api.com, then api.frankfurter.dev, listed in `config/defaults.json` → `fx_live`) did not answer. The report uses the fallback rates in `config/defaults.json` and retries after 10 minutes. Live rates are cached for 24 h in the same KV namespace (key `fx:usd:v1`, one write a day). No key or secret is needed. |
 | Daily limit reached while testing | Raise `LIMIT_PER_IP_PER_DAY` (Text variable). Counters also reset at 00:00 UTC (03:00 Turkey time). |
 | Need to lock everyone out | Change `ACCESS_CODE`. Everyone must enter the new code. |
