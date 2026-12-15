@@ -1,0 +1,45 @@
+{
+  "market": "UK",
+  "currency": "GBP",
+  "checked_on": "2026-12-15",
+  "confidence": "low",
+  "verified_from_official_source": false,
+  "vat_rate": 0.20,
+  "low_value_threshold": 135,
+  "low_value_rule": "duty_free",
+  "flat_item_duty": 0,
+  "duty_by_bucket": {
+    "general": 0.04,
+    "electronics": 0.02,
+    "apparel": 0.12,
+    "footwear": 0.12,
+    "home_goods": 0.04,
+    "toys": 0.0,
+    "beauty": 0.02,
+    "jewelry": 0.025
+  },
+  "field_confidence": {
+    "vat_rate": "low",
+    "low_value_threshold": "low",
+    "flat_item_duty": "low",
+    "duty_by_bucket": "low"
+  },
+  "source": [
+    {
+      "what": "Goods up to GBP 135 sold directly to UK customers: seller charges UK VAT at sale, no customs duty",
+      "publisher": "HMRC (GOV.UK)",
+      "url": "https://www.gov.uk/guidance/vat-and-overseas-goods-sold-directly-to-customers-in-the-uk",
+      "status": "not re-checked: official sites unreachable from the development environment"
+    },
+    {
+      "what": "UK Global Tariff rates for goods above GBP 135",
+      "publisher": "UK Trade Tariff (GOV.UK)",
+      "url": "https://www.trade-tariff.service.gov.uk/",
+      "status": "not re-checked; bucket rates are rough typical rates"
+    }
+  ],
+  "notes": [
+    "Threshold believed unchanged at GBP 135 as of this check. The UK government has announced a review of the low-value import relief; check GOV.UK for an end date before the event.",
+    "Up to GBP 135: no customs duty, 20% VAT collected by the seller at sale (UK VAT registration needed). Above GBP 135: duty by tariff code plus import VAT."
+  ]
+}

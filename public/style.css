@@ -37,3 +37,27 @@ button:disabled { opacity:.55; }
 details summary { cursor:pointer; font-weight:600; min-height:40px; display:flex; align-items:center; }
 footer { color: var(--muted); font-size: .85rem; border-top:1px solid var(--line); margin-top:1.5rem; }
 @media print { header button, #logout, form, .no-print { display:none !important; } body { background:#fff; } .card { break-inside: avoid; } }
+
+/* Phase 2: margin report */
+h3 { font-size: 1.05rem; margin: .8rem 0 .3rem; }
+input[type=range] { padding: 0; min-height: 44px; }
+.badge.est { background: #fff3cd; color: #6b4e00; }
+.badge.low { background: #fde2e1; color: #8a1c13; }
+.sens { font-size: 1.05rem; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.atable { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.atable th, .atable td { border-bottom: 1px solid #eee; padding: .35rem .4rem; text-align: right; white-space: nowrap; }
+.atable th:first-child { text-align: left; }
+.atable input.num { min-height: 40px; width: 6.5rem; padding: .3rem .4rem; text-align: right; }
+ul.plain { padding-left: 1.1rem; margin: .5rem 0; }
+.small { font-size: .88rem; }
+.rule { margin: .5rem 0; }
+.verdicts { display: grid; grid-template-columns: 1fr; gap: .6rem; }
+@media (min-width: 640px) { .verdicts { grid-template-columns: repeat(3, 1fr); } }
+.verdict { border-radius: 10px; padding: .7rem .8rem; border: 2px solid #ddd; }
+.verdict.green { border-color: #2e7d32; background: #f1f8f1; }
+.verdict.yellow { border-color: #c49000; background: #fffaf0; }
+.verdict.red { border-color: #c62828; background: #fff5f5; }
+.vh { font-size: 1.1rem; margin-bottom: .2rem; }
+.mlines { margin-top: .4rem; }
+.mline { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; padding: .15rem 0; }

@@ -1,6 +1,7 @@
 // Phase 1 flow: ingest a store URL or CSV, show the store card and product list.
 // The phone orchestrates small API calls and shows each step as it finishes.
 import { shopifyCsvToRaw } from "./csv.js";
+import { createMargin } from "./margin.js";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "TRY", "CAD", "AUD"];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -9,6 +10,8 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
   const root = document.getElementById("workspace");
   const fmt = (k, vars) => Object.entries(vars).reduce((s, [a, b]) => s.replace(`{${a}}`, b), t(k));
   let state = null; // { steps, catalog, info, currency, currencySource, error, failedPages, busy }
+  const margin = createMargin({ api, t, esc, onChange: () => draw() });
+  const recompute = () => { if (state?.catalog?.products?.length && !state.busy) margin.compute(state.catalog.products, state.currency); };
 
   root.innerHTML = `
     <section class="card no-print" id="inputCard">
@@ -53,6 +56,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
 
   async function runUrl(url) {
     state = { steps: [], catalog: null, info: null, currency: null, currencySource: null, error: null, failedPages: 0, busy: true };
+    margin.reset();
     setBusy(true);
     step("catalog", "run");
     const r = await api("/api/ingest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
@@ -72,7 +76,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     await Promise.all(jobs);
     if (!state.currency && state.info?.currency) { state.currency = state.info.currency; state.currencySource = "page"; }
     for (const p of state.catalog.products) p.currency ??= state.currency;
-    setBusy(false); draw(); refreshHealth();
+    setBusy(false); draw(); refreshHealth(); recompute();
   }
 
   async function loadInfo(ticket) {
@@ -103,6 +107,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
 
   async function runCsv(file, currency) {
     state = { steps: [], catalog: null, info: null, currency, currencySource: "user", error: null, failedPages: 0, busy: true };
+    margin.reset();
     setBusy(true);
     step("csv", "run");
     const parsed = shopifyCsvToRaw(await file.text());
@@ -111,7 +116,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     if (!r.ok) { step("csv", "fail"); state.error = errorText(r.data?.error); setBusy(false); draw(); return; }
     state.catalog = r.data.catalog;
     step("csv", "done");
-    setBusy(false); draw(); refreshHealth();
+    setBusy(false); draw(); refreshHealth(); recompute();
   }
 
   $("urlForm").addEventListener("submit", (e) => { e.preventDefault(); if (!state?.busy) runUrl($("url").value.trim()); });
@@ -155,6 +160,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
         <div>${money(p.price, state.currency)}${p.priceMax && p.priceMax !== p.price ? ` – ${money(p.priceMax, state.currency)}` : ""}${p.compareAtPrice ? ` <s class="muted">${money(p.compareAtPrice, state.currency)}</s>` : ""}</div>
         <div class="meta">${p.productType ? `<span class="badge">${esc(p.productType)}</span>` : ""}<span class="badge">${p.imagesCount} ${t("images")}</span><span class="badge">${p.variantsCount} ${t("variants")}</span><span class="badge">${t("gtin")} ${p.gtin ? "✔" : "✖"}</span></div>
         <div class="meta">${p.descriptionLength ? esc(fmt("desc_chars", { n: p.descriptionLength })) : t("no_desc")}</div>
+        ${state.currency ? margin.productLines(p.id, state.currency) : ""}
       </div>`).join("")}</section>`;
   }
 
@@ -172,10 +178,14 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     let h = `<section class="card">${stepsHtml()}</section>`;
     const c = state.catalog;
     if (state.error || (c && c.route === "none" && !state.busy)) h += failCard();
-    else if (c && c.products.length) h += storeCard() + productsCard();
+    else if (c && c.products.length) {
+      if (!state.busy && state.currency) h += margin.assumptionsHtml(state.currency) + margin.verdictHtml(state.currency);
+      h += storeCard() + productsCard();
+    }
     out.innerHTML = h;
     const cur = document.getElementById("cur");
-    if (cur) cur.onchange = () => { state.currency = cur.value || null; state.currencySource = "user"; draw(); };
+    if (cur) cur.onchange = () => { state.currency = cur.value || null; state.currencySource = "user"; draw(); recompute(); };
+    margin.bind(recompute);
     if (state.error || c?.route === "none") document.getElementById("csvBox").open = true;
   }
 

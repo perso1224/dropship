@@ -1,0 +1,61 @@
+{
+  "market": "EU",
+  "currency": "EUR",
+  "checked_on": "2026-12-15",
+  "confidence": "low",
+  "verified_from_official_source": false,
+  "vat_rate": 0.19,
+  "vat_country": "DE",
+  "vat_rates_by_country": { "DE": 0.19, "FR": 0.20, "IT": 0.22, "ES": 0.21, "NL": 0.21, "BE": 0.21, "AT": 0.20, "IE": 0.23, "PL": 0.23, "SE": 0.25 },
+  "low_value_threshold": 150,
+  "low_value_rule": "flat_item_duty",
+  "flat_item_duty": 3,
+  "duty_by_bucket": {
+    "general": 0.04,
+    "electronics": 0.02,
+    "apparel": 0.12,
+    "footwear": 0.12,
+    "home_goods": 0.04,
+    "toys": 0.0,
+    "beauty": 0.02,
+    "jewelry": 0.03
+  },
+  "field_confidence": {
+    "vat_rate": "low",
+    "low_value_threshold": "low",
+    "flat_item_duty": "low",
+    "duty_by_bucket": "low"
+  },
+  "source": [
+    {
+      "what": "End of the EUR 150 customs duty exemption and interim flat EUR 3 duty from 1 July 2026",
+      "publisher": "Council of the EU / European Commission (DG TAXUD)",
+      "url": "https://taxation-customs.ec.europa.eu/customs-4/customs-reform_en",
+      "status": "not re-checked: official sites unreachable from the development environment"
+    },
+    {
+      "what": "Standard VAT rates per member state",
+      "publisher": "European Commission, Taxes in Europe Database",
+      "url": "https://ec.europa.eu/taxation_customs/tedb/",
+      "status": "not re-checked"
+    },
+    {
+      "what": "VAT on imports up to EUR 150 collected at sale via IOSS",
+      "publisher": "European Commission",
+      "url": "https://vat-one-stop-shop.ec.europa.eu/",
+      "status": "not re-checked"
+    },
+    {
+      "what": "Ad valorem duty rates (TARIC) for goods above EUR 150",
+      "publisher": "European Commission, TARIC",
+      "url": "https://ec.europa.eu/taxation_customs/dds2/taric/",
+      "status": "not re-checked; bucket rates are rough typical MFN rates, real rates depend on the exact tariff code"
+    }
+  ],
+  "notes": [
+    "From 1 July 2026 an interim fixed customs duty of EUR 3 applies to low-value parcels (up to EUR 150) until the EU customs data hub (around 2028). As understood here, the EUR 3 is charged per distinct tariff line in a parcel; a single-product order is modelled as one line. Verify on the Council / DG TAXUD pages.",
+    "VAT: prices are assumed VAT-inclusive and the seller remits destination VAT through IOSS. The engine uses vat_rate of vat_country (default Germany); change vat_country for another main market.",
+    "Above EUR 150 the normal ad valorem duty applies; bucket rates are rough MFN averages, not the rate for any specific tariff code.",
+    "A per-parcel customs handling fee has been discussed at EU level; it is not modelled."
+  ]
+}

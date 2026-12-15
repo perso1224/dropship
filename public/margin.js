@@ -1,0 +1,139 @@
+// Phase 2 report blocks: assumptions box, market verdicts, per-product margin lines.
+// All arithmetic happens on the server (POST /api/margin); this file only renders and sends overrides.
+
+const MARKETS = ["US", "EU", "UK"];
+const DOT = { green: "🟢", yellow: "🟡", red: "🔴" };
+
+export function createMargin({ api, t, esc, onChange }) {
+  const st = { overrides: { markets: {} }, result: null, loading: false, error: null, key: "" };
+
+  const loc = () => (document.documentElement.lang === "tr" ? "tr-TR" : "en-US");
+  const pct = (x) => (x == null ? "–" : new Intl.NumberFormat(loc(), { style: "percent", maximumFractionDigits: 0 }).format(x));
+  const x1 = (v) => `${new Intl.NumberFormat(loc(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v)}×`;
+  const money = (v, cur) => (v == null ? "–" : new Intl.NumberFormat(loc(), { style: "currency", currency: cur, maximumFractionDigits: 2 }).format(v));
+
+  async function compute(products, currency) {
+    if (!currency || !products?.length) { st.result = null; return; }
+    const body = {
+      currency,
+      products: products.map((p) => ({ id: p.id, title: p.title, price: p.price, bucket: p.bucket })),
+      assumptions: st.overrides,
+    };
+    const key = JSON.stringify(body);
+    if (key === st.key && st.result) return;
+    st.loading = true; st.error = null; onChange();
+    const r = await api("/api/margin", { method: "POST", headers: { "Content-Type": "application/json" }, body: key });
+    st.loading = false;
+    if (r.ok) { st.result = r.data; st.key = key; } else { st.error = r.data?.error?.message || r.data?.error?.code || "error"; st.result = null; }
+    onChange();
+  }
+
+  function assumptionsHtml(currency) {
+    const r = st.result;
+    if (!r) return st.loading ? `<section class="card"><p class="muted">${t("margin_loading")}</p></section>`
+      : st.error ? `<section class="card"><p class="error">${esc(st.error)}</p></section>` : "";
+    const a = r.assumptions;
+    const unverified = Object.values(r.rules).some((x) => !x.verified);
+    const marketRows = r.markets.map((m) => {
+      const x = a.markets[m];
+      return `<tr><th>${t(`market_${m}`)}</th>
+        <td><input class="num" inputmode="decimal" type="number" step="0.5" min="0" data-m="${m}" data-f="shipping" value="${x.shipping.toFixed(2)}" aria-label="${t("a_shipping")} ${m}"></td>
+        <td><input class="num" inputmode="decimal" type="number" step="1" min="0" data-m="${m}" data-f="cac" value="${x.cac.toFixed(2)}" aria-label="${t("a_cac")} ${m}"></td>
+        <td>${x.pricesIncludeVat ? t("yes") : t("no")}</td><td>${t(`payer_${x.dutyPayer}`)}</td></tr>`;
+    }).join("");
+    const sens = r.sensitivity.find((s) => Math.abs(s.markup - a.markup) < 1e-9);
+    return `<section class="card assumptions">
+      <h2>${t("assumptions_title")}</h2>
+      <p>${t("assumptions_intro")}</p>
+      <label for="markup">${t("a_markup")}: <strong id="markupVal">${x1(a.markup)}</strong></label>
+      <input id="markup" type="range" min="1.5" max="5" step="0.1" value="${a.markup}">
+      <p class="muted">${t("a_markup_help")}</p>
+      ${sens ? `<p class="sens">${esc(t("a_if_markup").replace("{x}×", x1(a.markup)))} ${r.markets.map((m) => `${t(`market_${m}`)} <strong>${pct(sens.byMarket[m])}</strong>`).join(" · ")} <span class="badge est">${t("estimate")}</span></p>` : ""}
+      <details>
+        <summary>${t("assumptions_all")}</summary>
+        <div class="scroll"><table class="atable">
+          <tr><th></th><th>${t("a_shipping")} (${esc(currency)})</th><th>${t("a_cac")} (${esc(currency)})</th><th>${t("a_vat_incl")}</th><th>${t("a_duty_payer")}</th></tr>
+          ${marketRows}
+        </table></div>
+        <ul class="plain">
+          <li>${t("a_refund")}: ${pct(a.refundRate)}</li>
+          <li>${t("a_payment")}: ${new Intl.NumberFormat(loc(), { style: "percent", maximumFractionDigits: 1 }).format(a.paymentFeePct)} + ${money(a.paymentFeeFixed, currency)}</li>
+          <li>${t("a_items")}: ${a.itemsPerOrder}</li>
+          <li>${t("a_bucket")}</li>
+          <li>${t("a_fx")}: ${Object.entries(a.fxPerUsd).filter(([k]) => k !== "USD").map(([k, v]) => `1 USD = ${v} ${k}`).join(", ")}. <span class="muted">${esc(a.fxNote)}</span></li>
+          ${r.markets.includes("EU") ? `<li>${t("a_eu_vat")}: ${a.euVatCountry} (${pct(r.rules.EU.vatRate)})</li>` : ""}
+        </ul>
+        <h3>${t("rules_title")}</h3>
+        ${r.markets.map((m) => rulesHtml(r.rules[m])).join("")}
+      </details>
+      ${unverified ? `<p class="warn">⚠ ${t("rules_unverified")}</p>` : ""}
+    </section>`;
+  }
+
+  function rulesHtml(x) {
+    const rule = x.lowValueRule === "flat_item_duty" ? t("rule_flat").replace("{amount}", `${x.flatItemDuty} ${x.currency}`).replace("{threshold}", `${x.lowValueThreshold} ${x.currency}`)
+      : x.lowValueRule === "duty_free" ? t("rule_free").replace("{threshold}", `${x.lowValueThreshold} ${x.currency}`)
+      : t("rule_none");
+    return `<div class="rule"><strong>${t(`market_${x.market}`)}</strong> — ${esc(rule)} ${t("rule_vat")}: ${pct(x.vatRate)}${x.vatCountry ? ` (${x.vatCountry})` : ""}.
+      <span class="badge low">${t("confidence")}: ${t(`conf_${x.confidence}`)}</span> <span class="muted">${t("checked_on")} ${esc(x.checkedOn)}</span>
+      <ul class="plain small">${x.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.publisher)}</a>: ${esc(s.what)}</li>`).join("")}</ul></div>`;
+  }
+
+  function verdictHtml(currency) {
+    const r = st.result;
+    if (!r) return "";
+    return `<section class="card"><h2>${t("verdict_title")} <span class="badge est">${t("estimate")}</span></h2>
+      <div class="verdicts">${r.summary.map((s) => `
+        <div class="verdict ${s.light}">
+          <div class="vh">${DOT[s.light]} <strong>${t(`market_${s.market}`)}</strong> · ${t(`light_${s.light}`)}</div>
+          <div>${t("v_margin")}: <strong>${pct(s.medianMargin)}</strong></div>
+          <div>${t("v_cac")}: <strong>${money(s.medianBreakEvenCac, currency)}</strong></div>
+          <div class="muted">${DOT.green} ${s.counts.green} · ${DOT.yellow} ${s.counts.yellow} · ${DOT.red} ${s.counts.red}</div>
+        </div>`).join("")}</div>
+      <p class="muted">${t("verdict_help")}</p>
+      ${r.skipped.length ? `<p class="warn">${esc(t("skipped_no_price").replace("{n}", r.skipped.length))}</p>` : ""}
+    </section>`;
+  }
+
+  function productLines(id, currency) {
+    const p = st.result?.products.find((x) => x.id === id);
+    if (!p) return "";
+    return `<div class="mlines">${Object.entries(p.byMarket).map(([m, x]) => `
+      <div class="mline"><span>${DOT[x.light]} ${t(`market_${m}`)}</span>
+      <span>${t("m_margin")} <strong>${pct(x.marginAfterCac)}</strong> · ${t("m_cac")} <strong>${money(x.breakEvenCac, currency)}</strong></span></div>`).join("")}
+      <details class="small"><summary>${t("m_breakdown")}</summary>${breakdown(p, currency)}</details></div>`;
+  }
+
+  function breakdown(p, currency) {
+    const rows = ["grossPrice", "vat", "netRevenue", "productCost", "shipping", "duty", "paymentFee", "refundAllowance", "profitBeforeAds", "cac", "profitAfterCac"];
+    const ms = Object.keys(p.byMarket);
+    return `<div class="scroll"><table class="atable"><tr><th></th>${ms.map((m) => `<th>${m}</th>`).join("")}</tr>
+      ${rows.map((k) => `<tr><th>${t(`b_${k}`)}</th>${ms.map((m) => `<td>${money(p.byMarket[m][k], currency)}</td>`).join("")}</tr>`).join("")}
+      <tr><th>${t("b_duty_mode")}</th>${ms.map((m) => `<td>${t(`duty_${p.byMarket[m].dutyMode}`)}</td>`).join("")}</tr>
+    </table></div><p class="muted small">${t("estimate_all")}</p>`;
+  }
+
+  /** Attach listeners after the report HTML was drawn. `recompute()` re-sends with new overrides. */
+  function bind(recompute) {
+    const slider = document.getElementById("markup");
+    if (slider) {
+      slider.oninput = () => { document.getElementById("markupVal").textContent = x1(Number(slider.value)); };
+      slider.onchange = () => { st.overrides.markup = Number(slider.value); recompute(); };
+    }
+    document.querySelectorAll("input.num[data-m]").forEach((el) => {
+      el.onchange = () => {
+        const v = Number(el.value);
+        if (!Number.isFinite(v) || v < 0) return;
+        const m = el.dataset.m;
+        st.overrides.markets[m] = { ...(st.overrides.markets[m] || {}), [el.dataset.f]: v };
+        recompute();
+      };
+    });
+  }
+
+  function reset() { st.overrides = { markets: {} }; st.result = null; st.key = ""; st.error = null; }
+
+  return { compute, assumptionsHtml, verdictHtml, productLines, bind, reset, state: st };
+}
+
+export { MARKETS };

@@ -1,0 +1,48 @@
+{
+  "market": "US",
+  "currency": "USD",
+  "checked_on": "2026-12-15",
+  "confidence": "low",
+  "verified_from_official_source": false,
+  "vat_rate": 0,
+  "low_value_threshold": 0,
+  "low_value_rule": "none",
+  "flat_item_duty": 0,
+  "duty_by_bucket": {
+    "general": 0.30,
+    "electronics": 0.30,
+    "apparel": 0.45,
+    "footwear": 0.40,
+    "home_goods": 0.30,
+    "toys": 0.20,
+    "beauty": 0.30,
+    "jewelry": 0.35
+  },
+  "origin_assumed": "CN",
+  "field_confidence": {
+    "vat_rate": "low",
+    "low_value_threshold": "low",
+    "flat_item_duty": "low",
+    "duty_by_bucket": "low"
+  },
+  "source": [
+    {
+      "what": "Duty-free de minimis treatment suspended for all countries (effective 29 August 2025); statutory repeal of the USD 800 de minimis effective 1 July 2027",
+      "publisher": "U.S. Customs and Border Protection / White House",
+      "url": "https://www.cbp.gov/trade/programs-administration/trade-remedies/e-commerce",
+      "status": "not re-checked: official sites unreachable from the development environment"
+    },
+    {
+      "what": "Base (MFN) duty rates and additional duties (Section 301, IEEPA) by tariff code",
+      "publisher": "U.S. International Trade Commission, Harmonized Tariff Schedule",
+      "url": "https://hts.usitc.gov/",
+      "status": "not re-checked"
+    }
+  ],
+  "notes": [
+    "Every low-value parcel pays duty: no threshold is applied.",
+    "duty_by_bucket is a ROUGH TOTAL effective rate for goods made in China (origin_assumed): typical MFN rate for the bucket + Section 301 (7.5-25%) + IEEPA additional duties (as last known: about 20% combined). IEEPA duties have been legally contested and changed several times; this is the most uncertain number in the app. Edit it to your supplier's real landed duty.",
+    "There is no VAT. State sales tax is charged on top of the price and passed through, so it is not deducted from the margin.",
+    "Carrier brokerage / customs processing fees per parcel are not included; add them to the shipping assumption if your carrier charges them."
+  ]
+}

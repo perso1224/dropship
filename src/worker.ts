@@ -11,6 +11,7 @@ import { ingestUrl } from "./api/ingest";
 import { ingestPages } from "./api/pages";
 import { ingestCsvRoute } from "./api/csv";
 import { storeInfo } from "./api/storeinfo";
+import { margin } from "./api/margin";
 
 type Handler = (request: Request, env: Env) => Promise<Response> | Response;
 
@@ -23,6 +24,7 @@ export const ROUTES: Record<string, Handler> = {
   "POST /api/ingest/pages": ingestPages,
   "POST /api/ingest/csv": ingestCsvRoute,
   "POST /api/store-info": storeInfo,
+  "POST /api/margin": margin,
 };
 
 /** Served without the access code: a page that contains no data and asks for the code. */

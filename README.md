@@ -20,11 +20,14 @@ src/api/                route handlers
   pages.ts              POST /api/ingest/pages   read JSON-LD from ≤5 product pages (route 2)
   csv.ts                POST /api/ingest/csv     products grouped from a Shopify CSV by the browser (1 usage unit)
   storeinfo.ts          POST /api/store-info     home page + shipping/refund policies
+  margin.ts             POST /api/margin         margin engine on the phone's products (no fetch, no usage unit)
+src/margin/             margin engine: pure functions in integer cents, rules loader/validator, store summaries
+config/rules/*.json     duty/VAT rules per market (source, checked_on, confidence)
+config/defaults.json    default assumptions (markup, shipping, CAC, fees, exchange rates)
 src/ingest/             Product model, products.json / JSON-LD / CSV mappers, store info, product selection
 src/lib/                fetcher, URL guard, access code, KV limits, tickets, HTML helpers
 public/                 static frontend (plain HTML/CSS/JS, no build) + i18n.json (all UI strings, TR/EN)
 public/csv.js           CSV parsing in the browser (large files never hit the Worker CPU limit)
-config/rules/           duty/VAT rules per market (source, checked_on, confidence)
 tests/                  Vitest unit tests (run in GitHub Actions)
 ```
 
