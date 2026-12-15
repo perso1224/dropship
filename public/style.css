@@ -62,3 +62,33 @@ ul.plain { padding-left: 1.1rem; margin: .5rem 0; }
 .mlines { margin-top: .4rem; }
 .mline { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; padding: .15rem 0; }
 label.fee { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; margin:.4rem 0 0; }
+
+/* Phase 4: report views */
+.banner { background: #fff8e1; border-color: #e0b000; }
+.toolbar { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; margin: .6rem 0; }
+.toolbar button { width: auto; margin: 0; min-height: 44px; }
+button.seg { background: #fff; border-color: var(--accent); color: var(--accent); flex: 1; }
+button.seg.on { background: var(--accent); color: #fff; font-weight: 600; }
+fieldset.markets { border: 0; padding: 0; margin: .8rem 0 0; display: flex; flex-wrap: wrap; gap: .3rem 1rem; }
+fieldset.markets legend { font-weight: 600; padding: 0; margin-bottom: .2rem; }
+label.chk { display: inline-flex; align-items: center; gap: .4rem; font-weight: 400; min-height: 44px; margin: 0; }
+label.chk input { width: 22px; min-height: 22px; height: 22px; margin: 0; }
+ol.problems { padding-left: 1.2rem; margin: .3rem 0; }
+ol.problems li { margin: .6rem 0; }
+ul.claims { list-style: none; padding: 0; margin: .4rem 0; }
+ul.claims li { border-left: 3px solid #c62828; padding: .2rem .6rem; margin: .4rem 0; background: #fffafa; }
+.gpsr { display: flex; flex-wrap: wrap; gap: .3rem; margin: .4rem 0; font-size: .85rem; }
+.gpsr .g { padding: .1rem .45rem; border-radius: 999px; background: #eee; }
+.gpsr .g.present { background: #e8f5e9; color: #1b5e20; }
+.gpsr .g.missing { background: #fde2e1; color: #8a1c13; }
+.lights { display: flex; flex-wrap: wrap; gap: .2rem .8rem; margin: .2rem 0; }
+.ptable th.pt { max-width: 12rem; white-space: normal; font-weight: 600; }
+.ptable select.bsel { min-height: 40px; padding: .2rem .3rem; width: 9rem; font-size: .9rem; }
+.ptable td.c-red { color: #b71c1c; font-weight: 600; }
+.ptable td.c-green { color: #1b5e20; font-weight: 600; }
+@media print {
+  .toolbar, #inputCard, details.no-print { display: none !important; }
+  .banner { border: 2px solid #000; }
+  .scroll { overflow: visible; }
+  footer { display: block; }
+}

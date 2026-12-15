@@ -33,6 +33,9 @@ src/ingest/             Product model, products.json / JSON-LD / CSV mappers, st
 src/lib/                fetcher, URL guard, access code, KV limits, tickets, HTML helpers
 public/                 static frontend (plain HTML/CSS/JS, no build) + i18n.json (all UI strings, TR/EN)
 public/csv.js           CSV parsing in the browser (large files never hit the Worker CPU limit)
+public/report.js        report flow (ingest -> margin -> AI batches -> summary) and the simple / pro views
+public/margin.js        assumptions box, market verdicts, margin lines (numbers from POST /api/margin)
+public/analysis.js      AI results: buckets, risky claims, GPSR checklist, top problems
 tests/                  Vitest unit tests (run in GitHub Actions)
 ```
 

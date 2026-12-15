@@ -57,7 +57,7 @@ Saving applies at once; no redeploy is needed. A secret is never shown again, ne
 |---|---|---|
 | `LLM_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | Gemini's OpenAI-compatible address. Checked 2026-12-15: it answers and asks for a key. Without `/chat/completions` at the end. |
 | `LLM_API_KEY` | the key you copied (`AIza…`) | |
-| `LLM_MODEL` | `gemini-2.5-flash` | Model name not verified from here (needs a key). If the test says HTTP 404 or "model not found", open the model list in AI Studio and use the exact name of a current free **Flash** model. If answers get "cut off", try `gemini-2.5-flash-lite`. |
+| `LLM_MODEL` | `gemini-3.5-flash-lite` | Verified by the owner on the live site (2026-12-15): 5/5 valid JSON on the self-test. If Google retires it, open the model list in AI Studio and use the exact name of a current free **Flash-Lite** or **Flash** model. |
 
 Tips for typing on the phone: paste values with no space or line break before or after; check that auto-capitalisation did not change the first letter.
 

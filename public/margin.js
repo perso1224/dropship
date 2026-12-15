@@ -12,13 +12,19 @@ export function createMargin({ api, t, esc, onChange }) {
   const x1 = (v) => `${new Intl.NumberFormat(loc(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v)}×`;
   const money = (v, cur) => (v == null ? "–" : new Intl.NumberFormat(loc(), { style: "currency", currency: cur, maximumFractionDigits: 2 }).format(v));
 
-  async function compute(products, currency) {
-    if (!currency || !products?.length) { st.result = null; return; }
-    const body = {
+  /** Body of the last margin request (also sent to the LLM summary, so both use the same numbers). */
+  function bodyFor(products, currency, markets) {
+    return {
       currency,
+      markets,
       products: products.map((p) => ({ id: p.id, title: p.title, price: p.price, bucket: p.bucket })),
       assumptions: st.overrides,
     };
+  }
+
+  async function compute(products, currency, markets = MARKETS) {
+    if (!currency || !products?.length) { st.result = null; return; }
+    const body = bodyFor(products, currency, markets);
     const key = JSON.stringify(body);
     if (key === st.key && st.result) return;
     st.loading = true; st.error = null; onChange();
@@ -28,7 +34,7 @@ export function createMargin({ api, t, esc, onChange }) {
     onChange();
   }
 
-  function assumptionsHtml(currency) {
+  function assumptionsHtml(currency, pro = false) {
     const r = st.result;
     if (!r) return st.loading ? `<section class="card"><p class="muted">${t("margin_loading")}</p></section>`
       : st.error ? `<section class="card"><p class="error">${esc(st.error)}</p></section>` : "";
@@ -49,7 +55,7 @@ export function createMargin({ api, t, esc, onChange }) {
       <input id="markup" type="range" min="1.5" max="5" step="0.1" value="${a.markup}">
       <p class="muted">${t("a_markup_help")}</p>
       ${sens ? `<p class="sens">${esc(t("a_if_markup").replace("{x}×", x1(a.markup)))} ${r.markets.map((m) => `${t(`market_${m}`)} <strong>${pct(sens.byMarket[m])}</strong>`).join(" · ")} <span class="badge est">${t("estimate")}</span></p>` : ""}
-      <details>
+      <details ${pro ? "open" : ""}>
         <summary>${t("assumptions_all")}</summary>
         <div class="scroll"><table class="atable">
           <tr><th></th><th>${t("a_shipping")} (${esc(currency)})</th><th>${t("a_cac")} (${esc(currency)})</th><th>${t("a_vat_incl")}</th><th>${t("a_duty_payer")}</th></tr>
@@ -156,7 +162,29 @@ export function createMargin({ api, t, esc, onChange }) {
 
   function reset() { st.overrides = { markets: {}, enabledFees: null }; st.result = null; st.key = ""; st.error = null; }
 
-  return { compute, assumptionsHtml, verdictHtml, productLines, bind, reset, state: st };
+  /** Compact per-market cells for the pro table. */
+  function cells(id, markets, currency) {
+    const p = st.result?.products.find((x) => x.id === id);
+    return markets.map((m) => {
+      const x = p?.byMarket[m];
+      return x ? `<td class="c-${x.light}">${DOT[x.light]} ${pct(x.marginAfterCac)}</td><td>${money(x.breakEvenCac, currency)}</td>` : "<td>–</td><td>–</td>";
+    }).join("");
+  }
+
+  /** Worst margin of a product across the shown markets (for sorting); null when unknown. */
+  function worstMargin(id) {
+    const p = st.result?.products.find((x) => x.id === id);
+    if (!p) return null;
+    const ms = Object.values(p.byMarket).map((x) => x.marginAfterCac).filter((x) => x != null);
+    return ms.length ? Math.min(...ms) : null;
+  }
+
+  function lights(id) {
+    const p = st.result?.products.find((x) => x.id === id);
+    return p ? Object.entries(p.byMarket).map(([m, x]) => `<span class="lt">${DOT[x.light]} ${t(`market_${m}`)} ${pct(x.marginAfterCac)}</span>`).join("") : "";
+  }
+
+  return { compute, bodyFor, assumptionsHtml, verdictHtml, productLines, cells, worstMargin, lights, bind, reset, state: st, pct, money };
 }
 
 export { MARKETS };

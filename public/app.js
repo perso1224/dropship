@@ -45,7 +45,8 @@ function render() {
 let health = null;
 function renderStatus() {
   if (!health) return;
-  const parts = [`${t("status_llm")}: ${health.llmPrimaryConfigured ? t("configured") : t("not_configured")}`];
+  const parts = [`${t("status_llm")}: ${health.llmPrimaryConfigured ? t("configured") : t("not_configured")}${health.llmFallbackConfigured ? ` (+${t("fallback")})` : ""}`];
+  if (health.llmToday && health.llmToday.used != null) parts.push(`${t("llm_today")}: ${health.llmToday.used}/${health.llmToday.limit}`);
   if (health.limitsEnabled) {
     const u = health.usage;
     parts.push(`${t("limits")}: ${u.usedIp}/${u.limits.perIpPerDay}`);
@@ -84,6 +85,6 @@ $("logout").onclick = () => { localStorage.removeItem(CODE_KEY); showLogin(); };
 $("lang").onclick = () => { lang = lang === "en" ? "tr" : "en"; localStorage.setItem(LANG_KEY, lang); render(); };
 
 STR = await (await fetch("/i18n.json")).json();
-mountReport({ api, t, onRender, refreshHealth });
+mountReport({ api, t, getLang, onRender, refreshHealth });
 render();
 if (localStorage.getItem(CODE_KEY)) tryEnter(); else showLogin();

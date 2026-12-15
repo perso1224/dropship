@@ -1,17 +1,35 @@
-// Phase 1 flow: ingest a store URL or CSV, show the store card and product list.
-// The phone orchestrates small API calls and shows each step as it finishes.
+// Report flow and screen: ingest (URL or CSV) -> margin -> AI review in batches -> top problems.
+// The phone orchestrates small API calls and redraws after each one ("partial results as they arrive").
+// Two views of the same data: simple (default, no jargon) and pro (full table, everything editable).
 import { shopifyCsvToRaw } from "./csv.js";
-import { createMargin } from "./margin.js";
+import { createMargin, MARKETS } from "./margin.js";
+import { createAnalysis } from "./analysis.js";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "TRY", "CAD", "AUD"];
+const BUCKETS = ["general", "electronics", "apparel", "footwear", "home_goods", "toys", "beauty", "jewelry"];
+const VIEW_KEY = "src_view";
+const MARKETS_KEY = "src_markets";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-export function mountReport({ api, t, onRender, refreshHealth }) {
+export function mountReport({ api, t, getLang, onRender, refreshHealth }) {
   const root = document.getElementById("workspace");
-  const fmt = (k, vars) => Object.entries(vars).reduce((s, [a, b]) => s.replace(`{${a}}`, b), t(k));
-  let state = null; // { steps, catalog, info, currency, currencySource, error, failedPages, busy }
+  const fmt = (k, vars) => Object.entries(vars).reduce((s, [a, b]) => s.split(`{${a}}`).join(b), t(k));
+  let state = null; // { steps, catalog, info, currency, currencySource, error, failedPages, busy, ticket, buckets }
+  let view = localStorage.getItem(VIEW_KEY) === "pro" ? "pro" : "simple";
+  let markets = (() => {
+    try { const m = JSON.parse(localStorage.getItem(MARKETS_KEY)); return Array.isArray(m) && m.length ? MARKETS.filter((x) => m.includes(x)) : [...MARKETS]; } catch { return [...MARKETS]; }
+  })();
+  let showBest = false;
+
   const margin = createMargin({ api, t, esc, onChange: () => draw() });
-  const recompute = () => { if (state?.catalog?.products?.length && !state.busy) margin.compute(state.catalog.products, state.currency); };
+  const ai = createAnalysis({ api, t, esc, onChange: () => draw() });
+
+  /** Products with the bucket the margin engine should use: user choice > AI > general. */
+  function priced() {
+    return (state?.catalog?.products || []).map((p) => ({ ...p, bucket: state.buckets[p.id] ?? ai.result(p.id)?.bucket ?? "general" }));
+  }
+  const recompute = () => (state?.catalog?.products?.length && !state.busy ? margin.compute(priced(), state.currency, markets) : Promise.resolve());
+  const summaryBody = () => ({ ticket: state.ticket, lang: getLang(), ...margin.bodyFor(priced(), state.currency, markets), analysis: ai.counts(state.catalog.products) });
 
   root.innerHTML = `
     <section class="card no-print" id="inputCard">
@@ -28,6 +46,9 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
         <select id="csvCur">${CURRENCIES.map((c) => `<option>${c}</option>`).join("")}</select>
         <button type="button" class="primary" id="csvGo" data-i18n="csv_upload"></button>
       </details>
+      <fieldset class="markets"><legend data-i18n="markets_label"></legend>
+        ${MARKETS.map((m) => `<label class="chk"><input type="checkbox" name="mk" value="${m}" ${markets.includes(m) ? "checked" : ""}> <span data-i18n="market_${m}"></span></label>`).join("")}
+      </fieldset>
     </section>
     <section id="out" aria-live="polite"></section>`;
 
@@ -35,7 +56,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
 
   function setBusy(b) {
     state.busy = b;
-    for (const id of ["go", "csvGo"]) $(id).disabled = b;
+    for (const id of ["go", "csvGo"]) $(id).disabled = b || ai.st.running;
   }
 
   function step(key, status, extra = "") {
@@ -54,10 +75,45 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     return t("err_generic") + msg;
   }
 
-  async function runUrl(url) {
-    state = { steps: [], catalog: null, info: null, currency: null, currencySource: null, error: null, failedPages: 0, busy: true };
-    margin.reset();
+  function fresh(extra) {
+    state = { steps: [], catalog: null, info: null, currency: null, currencySource: null, error: null, failedPages: 0, busy: true, ticket: null, buckets: {}, ...extra };
+    margin.reset(); ai.reset(); showBest = false;
     setBusy(true);
+    // On a phone the input card fills the screen: jump to the progress list.
+    requestAnimationFrame(() => $("out").scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
+  /** After the products are known: margin first (fast), then the AI review and the summary. */
+  async function analyse() {
+    setBusy(false); draw(); refreshHealth();
+    if (!state.currency) return; // the user picks a currency first; the AI step starts from the currency change
+    await recompute();
+    await runAi();
+  }
+
+  async function runAi() {
+    const ps = state.catalog.products;
+    if (!ps.length || !state.ticket || ai.st.running) return;
+    for (const id of ["go", "csvGo"]) $(id).disabled = true;
+    step("ai", "run", `0/${Math.ceil(ps.length / 5)}`);
+    await ai.run(ps, state.ticket, getLang(), async () => {
+      step("ai", "run", `${ai.st.done}/${ai.st.total}`);
+      await recompute(); // new buckets change the duty
+    });
+    const got = Object.keys(ai.st.byId).length;
+    step("ai", got ? "done" : "fail", `${got}/${ps.length}`);
+    const code = ai.st.error?.code;
+    if (!["llm_not_configured", "llm_daily_limit", "limit_ip", "limit_global", "ticket_invalid"].includes(code) && margin.state.result) {
+      step("summary", "run");
+      await ai.summarize(summaryBody());
+      step("summary", ai.st.summary ? "done" : "fail");
+    }
+    for (const id of ["go", "csvGo"]) $(id).disabled = false;
+    refreshHealth();
+  }
+
+  async function runUrl(url) {
+    fresh();
     step("catalog", "run");
     const r = await api("/api/ingest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
     if (!r.ok) {
@@ -66,9 +122,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
       setBusy(false); draw(); refreshHealth(); return;
     }
     const { ticket, catalog } = r.data;
-    state.catalog = catalog;
-    state.currency = catalog.currency;
-    state.currencySource = catalog.currencySource;
+    Object.assign(state, { ticket, catalog, currency: catalog.currency, currencySource: catalog.currencySource });
     step("catalog", catalog.route === "none" ? "fail" : "done");
 
     const jobs = [loadInfo(ticket)];
@@ -76,7 +130,8 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     await Promise.all(jobs);
     if (!state.currency && state.info?.currency) { state.currency = state.info.currency; state.currencySource = "page"; }
     for (const p of state.catalog.products) p.currency ??= state.currency;
-    setBusy(false); draw(); refreshHealth(); recompute();
+    if (state.catalog.route === "none") { setBusy(false); draw(); refreshHealth(); return; }
+    await analyse();
   }
 
   async function loadInfo(ticket) {
@@ -106,28 +161,50 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
   }
 
   async function runCsv(file, currency) {
-    state = { steps: [], catalog: null, info: null, currency, currencySource: "user", error: null, failedPages: 0, busy: true };
-    margin.reset();
-    setBusy(true);
+    fresh({ currency, currencySource: "user" });
     step("csv", "run");
     const parsed = shopifyCsvToRaw(await file.text());
     if (parsed.error) { step("csv", "fail"); state.error = errorText(parsed.error); setBusy(false); draw(); return; }
     const r = await api("/api/ingest/csv", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ products: parsed.products.slice(0, 400), currency }) });
-    if (!r.ok) { step("csv", "fail"); state.error = errorText(r.data?.error); setBusy(false); draw(); return; }
-    state.catalog = r.data.catalog;
+    if (!r.ok) { step("csv", "fail"); state.error = errorText(r.data?.error); setBusy(false); draw(); refreshHealth(); return; }
+    Object.assign(state, { catalog: r.data.catalog, ticket: r.data.ticket });
     step("csv", "done");
-    setBusy(false); draw(); refreshHealth(); recompute();
+    await analyse();
   }
 
-  $("urlForm").addEventListener("submit", (e) => { e.preventDefault(); if (!state?.busy) runUrl($("url").value.trim()); });
-  $("csvGo").onclick = () => { const f = $("csvFile").files[0]; if (f && !state?.busy) runCsv(f, $("csvCur").value); };
+  $("urlForm").addEventListener("submit", (e) => { e.preventDefault(); if (!state?.busy && !ai.st.running) runUrl($("url").value.trim()); });
+  $("csvGo").onclick = () => { const f = $("csvFile").files[0]; if (f && !state?.busy && !ai.st.running) runCsv(f, $("csvCur").value); };
+  root.querySelectorAll('input[name="mk"]').forEach((el) => {
+    el.onchange = () => {
+      const picked = [...root.querySelectorAll('input[name="mk"]:checked')].map((x) => x.value);
+      if (!picked.length) { el.checked = true; return; } // at least one market
+      markets = MARKETS.filter((m) => picked.includes(m));
+      localStorage.setItem(MARKETS_KEY, JSON.stringify(markets));
+      recompute();
+    };
+  });
 
   // ---------- rendering ----------
-  const money = (v, cur) => (v == null ? t("no_price") : cur ? new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(v) : v.toFixed(2));
+  const money = (v, cur) => (v == null ? t("no_price") : cur ? new Intl.NumberFormat(getLang() === "tr" ? "tr-TR" : "en-US", { style: "currency", currency: cur }).format(v) : v.toFixed(2));
+  const bucketOf = (id) => state.buckets[id] ?? ai.result(id)?.bucket ?? "general";
 
   function stepsHtml() {
-    return `<ul class="steps">${state.steps.map((s) => `<li class="${s.status}">${esc(t(`step_${s.key}`))}${s.extra ? ` <span class="muted">${esc(s.extra)}</span>` : ""}</li>`).join("")}</ul>`;
+    const done = !state.busy && !ai.st.running && !ai.st.summaryRunning && state.steps.every((s) => s.status !== "run");
+    const list = `<ul class="steps">${state.steps.map((s) => `<li class="${s.status}">${esc(t(`step_${s.key}`))}${s.extra ? ` <span class="muted">${esc(s.extra)}</span>` : ""}</li>`).join("")}</ul>`;
+    return done && !state.error && state.catalog?.route !== "none"
+      ? `<details class="card no-print"><summary>${t("steps_done")}</summary>${list}</details>`
+      : `<section class="card">${list}</section>`;
   }
+
+  function toolbar() {
+    return `<div class="toolbar no-print" role="group" aria-label="${esc(t("view_label"))}">
+      <button type="button" class="seg ${view === "simple" ? "on" : ""}" data-view="simple" aria-pressed="${view === "simple"}">${t("view_simple")}</button>
+      <button type="button" class="seg ${view === "pro" ? "on" : ""}" data-view="pro" aria-pressed="${view === "pro"}">${t("view_pro")}</button>
+      <button type="button" class="ghost" id="print">🖨 ${t("print")}</button>
+    </div>`;
+  }
+
+  const banner = () => `<section class="card banner" role="note"><strong>⚠ ${t("estimate_banner_title")}</strong> ${t("estimate_banner")}</section>`;
 
   function storeCard() {
     const c = state.catalog, i = state.info;
@@ -135,7 +212,7 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     const curHint = state.currencySource === "user" ? t("currency_hint_user") : t("currency_hint_guess");
     const pol = (p) => (p ? (p.found ? `✔ ${t("found")}${p.source === "home_link" ? ` <span class="muted">(${t("policy_via_link")})</span>` : ""}` : `✖ ${t("missing")}`) : "–");
     return `<section class="card">
-      ${i?.storeName ? `<h2>${esc(i.storeName)}</h2>` : ""}
+      <h2>${i?.storeName ? esc(i.storeName) : t("store_title")}</h2>
       <p><strong>${t("route")}:</strong> ${esc(t(`route_${c.route}`))}</p>
       <p>${esc(fmt("products_selected", { n: c.products.length, total: c.totalFound }))}</p>
       <label for="cur">${t("currency")}</label>
@@ -152,16 +229,92 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
     </section>`;
   }
 
-  function productsCard() {
-    const ps = state.catalog.products;
-    return `<section class="card"><h2>${t("products")}</h2>${ps.map((p) => `
-      <div class="product">
+  function bucketBadge(id) {
+    const r = ai.result(id);
+    const src = state.buckets[id] ? t("bucket_by_you") : r ? `${t("bucket_by_ai")}, ${t("confidence")} ${t(`conf_${r.bucketConfidence}`)}` : t("bucket_default");
+    return `<span class="badge">${esc(t(`bucket_${bucketOf(id)}`))}</span> <span class="muted small">(${esc(src)})</span>`;
+  }
+
+  /** Simple view: worst (or best) 5 products, one card each. */
+  function simpleProducts() {
+    const ps = state.catalog.products.filter((p) => margin.worstMargin(p.id) != null);
+    const sorted = [...ps].sort((a, b) => margin.worstMargin(a.id) - margin.worstMargin(b.id));
+    const shown = (showBest ? sorted.reverse() : sorted).slice(0, 5);
+    return `<section class="card"><h2>${t(showBest ? "best_title" : "worst_title")}</h2>
+      <div class="toolbar no-print"><button type="button" class="seg ${showBest ? "" : "on"}" data-best="0">${t("worst_tab")}</button><button type="button" class="seg ${showBest ? "on" : ""}" data-best="1">${t("best_tab")}</button></div>
+      ${shown.map((p) => {
+        const r = ai.result(p.id);
+        return `<div class="product">
+          <div class="t">${esc(p.title)}</div>
+          <div>${money(p.price, state.currency)} · ${bucketBadge(p.id)}</div>
+          <div class="lights">${margin.lights(p.id)}</div>
+          ${r?.claims.length ? `<div class="warn small">⚠ ${esc(fmt("claims_n", { n: r.claims.length }))}</div>${ai.claimsList(r, 1)}` : ""}
+        </div>`;
+      }).join("")}
+      <p class="muted small">${esc(fmt("simple_more", { n: state.catalog.products.length }))}</p>
+    </section>`;
+  }
+
+  /** Pro view: one scrollable table with every product, bucket editable. */
+  function proTable() {
+    const ps = [...state.catalog.products].sort((a, b) => (margin.worstMargin(a.id) ?? 9) - (margin.worstMargin(b.id) ?? 9));
+    const shownMarkets = margin.state.result?.markets || markets;
+    return `<section class="card"><h2>${t("table_title")} <span class="badge est">${t("estimate")}</span></h2>
+      <div class="scroll"><table class="atable ptable">
+        <tr><th>${t("col_product")}</th><th>${t("price")}</th><th>${t("col_bucket")}</th>
+          ${shownMarkets.map((m) => `<th>${t(`market_${m}`)} ${t("m_margin")}</th><th>${t(`market_${m}`)} ${t("m_cac")}</th>`).join("")}
+          <th>${t("col_claims")}</th><th>${t("col_eu_rp")}</th></tr>
+        ${ps.map((p) => {
+          const r = ai.result(p.id);
+          return `<tr><th class="pt">${esc(p.title)}</th><td>${money(p.price, state.currency)}</td>
+            <td><select class="bsel" data-id="${esc(p.id)}" aria-label="${esc(t("col_bucket"))}">${BUCKETS.map((b) => `<option value="${b}" ${b === bucketOf(p.id) ? "selected" : ""}>${esc(t(`bucket_${b}`))}</option>`).join("")}</select>
+              <div class="muted small">${state.buckets[p.id] ? t("bucket_by_you") : r ? `${t("bucket_by_ai")} · ${t(`conf_${r.bucketConfidence}`)}` : t("bucket_default")}</div></td>
+            ${margin.cells(p.id, shownMarkets, state.currency)}
+            <td>${r ? r.claims.length : "–"}</td><td>${r ? (r.gpsr.euResponsiblePerson === "present" ? "✔" : "✖") : "–"}</td></tr>`;
+        }).join("")}
+      </table></div>
+      <p class="muted small">${t("table_help")}</p>
+    </section>`;
+  }
+
+  /** Pro view: full product cards with margin breakdown, claims and GPSR checklist. */
+  function proProducts() {
+    return `<section class="card"><h2>${t("products")}</h2>${state.catalog.products.map((p) => {
+      const r = ai.result(p.id);
+      return `<div class="product">
         <div class="t">${esc(p.title)}</div>
-        <div>${money(p.price, state.currency)}${p.priceMax && p.priceMax !== p.price ? ` – ${money(p.priceMax, state.currency)}` : ""}${p.compareAtPrice ? ` <s class="muted">${money(p.compareAtPrice, state.currency)}</s>` : ""}</div>
+        <div>${money(p.price, state.currency)}${p.priceMax && p.priceMax !== p.price ? ` – ${money(p.priceMax, state.currency)}` : ""}${p.compareAtPrice ? ` <s class="muted">${money(p.compareAtPrice, state.currency)}</s>` : ""} · ${bucketBadge(p.id)}</div>
         <div class="meta">${p.productType ? `<span class="badge">${esc(p.productType)}</span>` : ""}<span class="badge">${p.imagesCount} ${t("images")}</span><span class="badge">${p.variantsCount} ${t("variants")}</span><span class="badge">${t("gtin")} ${p.gtin ? "✔" : "✖"}</span></div>
         <div class="meta">${p.descriptionLength ? esc(fmt("desc_chars", { n: p.descriptionLength })) : t("no_desc")}</div>
         ${state.currency ? margin.productLines(p.id, state.currency) : ""}
-      </div>`).join("")}</section>`;
+        ${r ? `${ai.claimsList(r)}${ai.gpsrLine(r)}${r.gpsr.missing.length ? `<div class="muted small">${t("gpsr_missing")}: ${esc(r.gpsr.missing.join(", "))}</div>` : ""}` : ""}
+      </div>`;
+    }).join("")}<p class="muted small">${t("gpsr_disclaimer")}</p></section>`;
+  }
+
+  /** Plain product list while the report is still loading (no margins yet). */
+  function plainProducts() {
+    return `<section class="card"><h2>${t("products")}</h2>${state.catalog.products.map((p) => `
+      <div class="product"><div class="t">${esc(p.title)}</div><div>${money(p.price, state.currency)}</div></div>`).join("")}</section>`;
+  }
+
+  /** Rule-based top problems from the engine numbers and AI counts (used when the AI summary is missing). */
+  function fallbackProblems() {
+    const res = margin.state.result;
+    const out = [];
+    for (const s of res?.summary || []) {
+      if (s.light === "green") continue;
+      out.push({
+        severity: s.light === "red" ? "high" : "medium",
+        title: fmt(s.light === "red" ? "fp_red_title" : "fp_yellow_title", { market: t(`market_${s.market}`) }),
+        text: fmt("fp_margin_text", { margin: margin.pct(s.medianMargin), markup: `${res.assumptions.markup}×` }),
+      });
+    }
+    const c = ai.counts(state.catalog.products);
+    if (c.withClaims) out.push({ severity: "medium", title: t("fp_claims_title"), text: fmt("fp_claims_text", { n: c.withClaims, total: c.analysed }) });
+    if (c.missingEuResponsiblePerson && markets.includes("EU")) out.push({ severity: "medium", title: t("fp_gpsr_title"), text: fmt("fp_gpsr_text", { n: c.missingEuResponsiblePerson, total: c.analysed }) });
+    if (!out.length) out.push({ severity: "low", title: t("fp_none_title"), text: t("fp_none_text") });
+    return out.slice(0, 3);
   }
 
   function failCard() {
@@ -175,18 +328,44 @@ export function mountReport({ api, t, onRender, refreshHealth }) {
   function draw() {
     const out = $("out");
     if (!state) { out.innerHTML = ""; return; }
-    let h = `<section class="card">${stepsHtml()}</section>`;
+    let h = stepsHtml();
     const c = state.catalog;
+    const pro = view === "pro";
     if (state.error || (c && c.route === "none" && !state.busy)) h += failCard();
     else if (c && c.products.length) {
-      if (!state.busy && state.currency) h += margin.assumptionsHtml(state.currency) + margin.verdictHtml(state.currency);
-      h += storeCard() + productsCard();
+      if (!state.busy && state.currency && margin.state.result) {
+        const stale = Boolean(ai.st.summary) && JSON.stringify(summaryBody()) !== ai.st.summaryKey;
+        h += toolbar() + banner()
+          + margin.assumptionsHtml(state.currency, pro)
+          + margin.verdictHtml(state.currency)
+          + ai.problemsHtml(fallbackProblems(), stale, !ai.st.running && !ai.st.summaryRunning)
+          + ai.risksCard(c.products, pro)
+          + (pro ? proTable() + proProducts() : simpleProducts())
+          + storeCard();
+      } else h += (margin.state.error ? `<section class="card"><p class="error">${esc(margin.state.error)}</p></section>` : "") + (margin.state.loading ? `<section class="card"><p class="muted">⏳ ${t("margin_loading")}</p></section>` : "") + storeCard() + plainProducts();
     }
     out.innerHTML = h;
-    const cur = document.getElementById("cur");
-    if (cur) cur.onchange = () => { state.currency = cur.value || null; state.currencySource = "user"; draw(); recompute(); };
-    margin.bind(recompute);
+    bind();
     if (state.error || c?.route === "none") document.getElementById("csvBox").open = true;
+  }
+
+  function bind() {
+    const cur = $("cur");
+    if (cur) cur.onchange = async () => {
+      const first = !state.currency;
+      state.currency = cur.value || null; state.currencySource = "user";
+      draw();
+      await recompute();
+      if (first && state.currency && !Object.keys(ai.st.byId).length) runAi();
+    };
+    margin.bind(recompute);
+    document.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { view = b.dataset.view; localStorage.setItem(VIEW_KEY, view); draw(); }));
+    document.querySelectorAll("[data-best]").forEach((b) => (b.onclick = () => { showBest = b.dataset.best === "1"; draw(); }));
+    document.querySelectorAll("select.bsel").forEach((s) => (s.onchange = () => { state.buckets[s.dataset.id] = s.value; recompute(); }));
+    const pr = $("print");
+    if (pr) pr.onclick = () => window.print();
+    const sr = $("sumRefresh");
+    if (sr) sr.onclick = async () => { sr.disabled = true; await ai.summarize(summaryBody()); refreshHealth(); };
   }
 
   onRender(() => { $("url").placeholder = t("url_placeholder"); draw(); });
