@@ -1467,5 +1467,17 @@
     ]
    }
   ]
+ },
+ "chat": {
+  "tr": {
+   "why_red": "AB pazarı kırmızı: reklam sonrası tahmini medyan marj -%55. Müşteri başına reklama en fazla €0,72 ayırabilirsin, varsayım ise €12,90. En zayıf ürün Magnetic Phone Grip: AB pazarında -%338. Bu rakamlar 2,5× markup varsayımına dayanan tahminlerdir.",
+   "raise_margin": "Marj tahmini 2,5× markup varsayımına dayanır; önce Varsayımlar sekmesinde gerçek maliyetini gir. AB pazarında kargo net gelirin yaklaşık %29 kadarı, gümrük %14. Fiyatı yükseltmek, kargoyu ucuzlatmak ya da müşteri başı reklam maliyetini €0,72 altına indirmek marjı artırır.",
+   "risk_meaning": "5 üründe reklam platformlarının reddedebileceği 7 ifade bulundu; en sık tür: anında sonuç vaadi. Ayrıca 8 ürünün metninde AB sorumlu kişi bilgisi yok. Riskler sekmesindeki daha güvenli ifadeleri kullan; bu bir kontrol listesidir, hukuki tavsiye değildir."
+  },
+  "en": {
+   "why_red": "The EU market is red: the estimated median margin after ads is -55%. You can spend at most €0.72 on ads per customer, while the assumption is €12.90. The weakest product is Magnetic Phone Grip: -338% in the EU market. These are estimates based on the assumed 2.5× markup.",
+   "raise_margin": "The margin estimate rests on the assumed 2.5× markup; first enter your real cost in the Inputs tab. In the EU market, shipping is about 29% of net revenue and duty 14%. A higher price, cheaper shipping or an ad cost per customer below €0.72 raises the margin.",
+   "risk_meaning": "5 products use 7 phrases that ad platforms may reject; the most common kind is instant-result promise. Also, 8 product texts show no EU responsible person. Use the safer wording in the Risks tab; this is a checklist, not legal advice."
+  }
  }
 }

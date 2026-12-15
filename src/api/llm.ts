@@ -4,6 +4,8 @@
  *   POST /api/llm/analyze  {ticket, lang, products[≤5]}             -> bucket, claims, GPSR per product
  *   POST /api/llm/summary  {ticket, lang, currency, products, markets?, assumptions?, analysis?}
  *                                                                    -> top 3 problems with engine numbers
+ *   POST /api/llm/chat     {ticket, lang, device, question, currency, products, markets?, assumptions?, analysis?, claims?}
+ *                                                                    -> short answer about this report (5 per device per day)
  *   POST /api/llm/selftest {provider: "primary"|"fallback", lang?}   -> 5 synthetic products on ONE provider, no cache
  *   GET  /api/llm/test                                               -> hidden page for the self-test (no data)
  */
@@ -11,10 +13,11 @@ import { apiError, json } from "../lib/http";
 import { readJson } from "../lib/body";
 import { requireTicket } from "../lib/ticketcheck";
 import { useUnits } from "../lib/usage";
-import { addLlmCalls, llmLimit, llmUsed } from "../lib/limits";
+import { addChatQuestion, addLlmCalls, chatUsed, llmLimit, llmUsed } from "../lib/limits";
 import { callJson, LlmError, providersFromEnv, type ChatMessage, type JsonCallResult, type Provider, type ProviderName } from "../llm/client";
 import { batchMessages, checkBatch, productForPrompt, PROMPT_VERSION, readProducts, type LlmProductInput, type ProductAnalysis } from "../llm/analyze";
 import { buildFacts, checkSummary, readCounts, summaryMessages, SUMMARY_PROMPT_VERSION } from "../llm/summary";
+import { CHAT_PER_DEVICE_PER_DAY, chatMessages, checkChat, OFF_TOPIC, productFacts, readClaims, readDevice, readQuestion } from "../llm/chat";
 import { cacheGet, cacheKey, cachePut } from "../llm/cache";
 import { SELFTEST_CASES } from "../llm/selftest";
 import { marginContext, type Body as MarginBody } from "./margin";
@@ -52,6 +55,8 @@ async function run<T>(
   check: (raw: unknown) => { value: T } | { errors: string[] },
   deps: LlmDeps,
   maxTokens: number,
+  /** Runs once the provider was actually called (success or failure), e.g. to count a chat question. */
+  afterCall?: () => Promise<void>,
 ): Promise<Response | { value: T; meta: Record<string, unknown> }> {
   if (!providers.length) return apiError("llm_not_configured", "No LLM provider is configured (LLM_* secrets in Cloudflare).", 503);
   if (key && !deps.noCache) {
@@ -71,9 +76,11 @@ async function run<T>(
   } catch (e) {
     // Failed calls still used provider quota: count them.
     await addLlmCalls(env.USAGE_KV, e instanceof LlmError && e.calls ? e.calls : providers.length);
+    await afterCall?.();
     return llmFailure(e);
   }
   const total = await addLlmCalls(env.USAGE_KV, r.calls);
+  await afterCall?.();
   if (key && !deps.noCache) await cachePut(key, { value: r.data, provider: r.provider, model: r.model });
   return {
     value: r.data,
@@ -114,6 +121,35 @@ export async function llmSummary(request: Request, env: Env, deps: LlmDeps = {})
   const out = await run(request, env, providers, key, summaryMessages(facts, lang), (raw) => checkSummary(raw, facts), deps, 1500);
   if (out instanceof Response) return out;
   return json({ ok: true, estimate: true, problems: out.value, facts, ...out.meta });
+}
+
+export async function llmChat(request: Request, env: Env, deps: LlmDeps = {}): Promise<Response> {
+  const body = (await readJson(request, 200_000)) as (MarginBody & { ticket?: unknown; lang?: unknown; analysis?: unknown; question?: unknown; device?: unknown; claims?: unknown }) | null;
+  if (!body) return apiError("bad_request", "invalid or too large body", 400);
+  const t = await requireTicket(body.ticket, env);
+  if (t instanceof Response) return t;
+  const question = readQuestion(body.question);
+  if (!question) return apiError("bad_request", "question must be 1-300 characters", 400);
+  const device = readDevice(body.device);
+  if (!device) return apiError("bad_request", "device id missing", 400);
+  const ctx = await marginContext(body, env, { fetchFn: deps.fetchFn });
+  if (ctx instanceof Response) return ctx;
+  if (!ctx.products.length) return apiError("bad_request", "no products with a price", 400);
+  const lang = langOf(body.lang);
+
+  const limit = CHAT_PER_DEVICE_PER_DAY;
+  const before = await chatUsed(env.USAGE_KV, device);
+  if (before !== null && before >= limit) return apiError("chat_daily_limit", `Daily question limit (${limit}) reached on this device.`, 429, { chat: { used: before, limit } });
+
+  const pf = productFacts(ctx.store, lang);
+  const facts = [...buildFacts(ctx.store, ctx.a, readCounts(body.analysis), lang), ...pf.facts];
+  const messages = chatMessages(facts, { names: pf.names, claims: readClaims(body.claims), question }, lang);
+  let used: number | null = before;
+  const out = await run(request, env, providersFromEnv(env), null, messages, (raw) => checkChat(raw, facts, pf.names), deps, 900,
+    async () => { used = await addChatQuestion(env.USAGE_KV, device); });
+  if (out instanceof Response) return out;
+  const v = out.value;
+  return json({ ok: true, estimate: true, onTopic: v.onTopic, answer: v.onTopic ? v.answer : OFF_TOPIC[lang], facts: v.facts, chat: { used, limit }, ...out.meta });
 }
 
 export async function llmSelfTest(request: Request, env: Env, deps: LlmDeps = {}): Promise<Response> {

@@ -105,5 +105,7 @@ Build logs: Worker → **Deployments** (or **Builds**) → the build → **View 
 | LLM test: "rate limited" | The provider's free quota is used up for now. The report switches to the fallback automatically; the test page tests one provider only. |
 | Report: "Grup x/y incelenemedi … [HTTP 503]" or "[HTTP 429]" | The provider was busy (503 overloaded) or over its per-minute quota (429). The Worker already waits and retries once, and the phone waits 4–8 s and retries the batch once more. If it still fails, the products of that batch count as "general goods" and the problems list is rule-based. Wait a minute and run the report again; the line under the message shows the provider's own words. |
 | "Bugünkü LLM çağrı sınırı" | `LIMIT_LLM_PER_DAY` reached (counter resets 00:00 UTC). Raise it as a Text variable if the provider's free quota allows. |
+| Sohbet: "Bugünlük 5 soru hakkın doldu" | Report chat allows 5 questions per device per day (stored as a daily hash of a random device id; resets 00:00 UTC). Each question also counts in `LIMIT_LLM_PER_DAY`. |
+| Sohbet: "Oturum süresi doldu" | The chat needs the report's 15-minute ticket. Run the analysis again. |
 | Daily limit reached while testing | Raise `LIMIT_PER_IP_PER_DAY` (Text variable). Counters also reset at 00:00 UTC (03:00 Turkey time). |
 | Need to lock everyone out | Change `ACCESS_CODE`. Everyone must enter the new code. |

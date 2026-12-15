@@ -23,6 +23,7 @@ src/api/                route handlers
   margin.ts             POST /api/margin         margin engine on the phone's products (no fetch, no usage unit)
   llm.ts                POST /api/llm/analyze    bucket + risky claims + GPSR for ≤5 products (1 unit per LLM request, cached)
                         POST /api/llm/summary    top 3 problems from engine numbers (1 unit, cached)
+                        POST /api/llm/chat       report chat: answer about the open report only (1 unit, 5 per device a day)
                         POST /api/llm/selftest   5 synthetic products on one provider (1 unit)
   llmtestpage.ts        GET  /api/llm/test       hidden LLM self-test page (no data, asks for the code)
 src/llm/                OpenAI-compatible client with fallback, JSON-schema validator, prompts, Cache API cache

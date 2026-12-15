@@ -12,7 +12,7 @@ import { ingestPages } from "./api/pages";
 import { ingestCsvRoute } from "./api/csv";
 import { storeInfo } from "./api/storeinfo";
 import { margin } from "./api/margin";
-import { llmAnalyze, llmSelfTest, llmSummary } from "./api/llm";
+import { llmAnalyze, llmChat, llmSelfTest, llmSummary } from "./api/llm";
 import { llmTestPage } from "./api/llmtestpage";
 
 type Handler = (request: Request, env: Env) => Promise<Response> | Response;
@@ -29,6 +29,7 @@ export const ROUTES: Record<string, Handler> = {
   "POST /api/margin": margin,
   "POST /api/llm/analyze": llmAnalyze,
   "POST /api/llm/summary": llmSummary,
+  "POST /api/llm/chat": llmChat,
   "POST /api/llm/selftest": llmSelfTest,
 };
 

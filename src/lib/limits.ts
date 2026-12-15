@@ -147,6 +147,27 @@ export async function llmUsed(kv: KV | undefined, now = new Date()): Promise<num
   }
 }
 
+/** Report chat: questions per device per day. The key holds SHA-256(device id + day), never the id. */
+const chatKey = async (device: string, now: Date) => `chat:${utcDay(now)}:${await hashIp(`dev:${device}`, utcDay(now))}`;
+
+export async function chatUsed(kv: KV | undefined, device: string, now = new Date()): Promise<number | null> {
+  if (!kv) return null;
+  try {
+    return Number((await kv.get(await chatKey(device, now))) ?? 0);
+  } catch {
+    return null;
+  }
+}
+
+/** Count one question. Never throws; returns the new total or null. */
+export async function addChatQuestion(kv: KV | undefined, device: string, now = new Date(), retryMs = KV_RETRY_MS): Promise<number | null> {
+  if (!kv) return null;
+  const used = (await chatUsed(kv, device, now)) ?? 0;
+  const err = await putWithRetry(kv, await chatKey(device, now), String(used + 1), retryMs);
+  if (err) console.error("chat counter", err);
+  return used + 1;
+}
+
 /** Add `calls` to today's LLM counter. Never throws; returns the new total or null. */
 export async function addLlmCalls(kv: KV | undefined, calls: number, now = new Date(), retryMs = KV_RETRY_MS): Promise<number | null> {
   if (!kv || calls <= 0) return null;

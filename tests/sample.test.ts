@@ -12,6 +12,7 @@ import { margin, marginContext } from "../src/api/margin";
 import { fallbackFx } from "../src/lib/fx";
 import { checkBatch, type LlmProductInput, type ProductAnalysis } from "../src/llm/analyze";
 import { buildFacts, checkSummary, type AnalysisCounts } from "../src/llm/summary";
+import { checkChat, productFacts } from "../src/llm/chat";
 import type { Product } from "../src/ingest/product";
 
 const FILE = new URL("../public/demo/sample.json", import.meta.url);
@@ -84,6 +85,20 @@ const SUMMARY = {
   ],
 };
 
+/** Ready answers for the sample chat (the sample makes no API call). Same validation as real chat answers. */
+const CHAT = {
+  tr: {
+    why_red: "{eu_market} pazarı {eu_light}: reklam sonrası tahmini medyan marj {eu_margin}. Müşteri başına reklama en fazla {eu_breakeven_cac} ayırabilirsin, varsayım ise {eu_assumed_cac}. En zayıf ürün {p1_name}: {p1_market} pazarında {p1_margin}. Bu rakamlar {markup} markup varsayımına dayanan tahminlerdir.",
+    raise_margin: "Marj tahmini {markup} markup varsayımına dayanır; önce Varsayımlar sekmesinde gerçek maliyetini gir. {eu_market} pazarında kargo net gelirin yaklaşık {eu_shipping_share} kadarı, gümrük {eu_duty_share}. Fiyatı yükseltmek, kargoyu ucuzlatmak ya da müşteri başı reklam maliyetini {eu_breakeven_cac} altına indirmek marjı artırır.",
+    risk_meaning: "{claims_products} üründe reklam platformlarının reddedebileceği {claims_total} ifade bulundu; en sık tür: {claims_top_kind}. Ayrıca {missing_eu_rp} ürünün metninde AB sorumlu kişi bilgisi yok. Riskler sekmesindeki daha güvenli ifadeleri kullan; bu bir kontrol listesidir, hukuki tavsiye değildir.",
+  },
+  en: {
+    why_red: "The {eu_market} market is {eu_light}: the estimated median margin after ads is {eu_margin}. You can spend at most {eu_breakeven_cac} on ads per customer, while the assumption is {eu_assumed_cac}. The weakest product is {p1_name}: {p1_margin} in the {p1_market} market. These are estimates based on the assumed {markup} markup.",
+    raise_margin: "The margin estimate rests on the assumed {markup} markup; first enter your real cost in the Inputs tab. In the {eu_market} market, shipping is about {eu_shipping_share} of net revenue and duty {eu_duty_share}. A higher price, cheaper shipping or an ad cost per customer below {eu_breakeven_cac} raises the margin.",
+    risk_meaning: "{claims_products} products use {claims_total} phrases that ad platforms may reject; the most common kind is {claims_top_kind}. Also, {missing_eu_rp} product texts show no EU responsible person. Use the safer wording in the Risks tab; this is a checklist, not legal advice.",
+  },
+};
+
 async function buildSample() {
   const products = SEEDS.map(product);
   const inputs: LlmProductInput[] = products.map((p) => ({ id: p.id, title: p.title, description: p.description, productType: p.productType, vendor: p.vendor, tags: p.tags }));
@@ -117,11 +132,21 @@ async function buildSample() {
   const ctx = await marginContext(body as never, {}, { fx });
   if (ctx instanceof Response) throw new Error("margin context failed");
   const summary: Record<string, unknown> = {};
+  const chat: Record<string, unknown> = {};
   for (const lang of ["tr", "en"] as const) {
     const facts = buildFacts(ctx.store, ctx.a, counts, lang);
     const r = checkSummary({ problems: SUMMARY[lang] }, facts);
     if (!("value" in r)) throw new Error(`sample summary invalid (${lang}): ${r.errors.join("; ")}`);
     summary[lang] = r.value;
+    const pf = productFacts(ctx.store, lang);
+    const all = [...facts, ...pf.facts];
+    const answers: Record<string, string> = {};
+    for (const [k, text] of Object.entries(CHAT[lang])) {
+      const c = checkChat({ on_topic: true, answer: text, facts: [] }, all, pf.names);
+      if (!("value" in c)) throw new Error(`sample chat answer invalid (${lang}.${k}): ${c.errors.join("; ")}`);
+      answers[k] = c.value.answer;
+    }
+    chat[lang] = answers;
   }
 
   const gift: Product = { ...product(["gift-card", "Velnora Gift Card", 25, "Gift Card", "", 1, null]), description: "", descriptionLength: 0, kind: "gift_card" };
@@ -142,6 +167,7 @@ async function buildSample() {
     analysis,
     margin: marginResult,
     summary,
+    chat,
   };
 }
 

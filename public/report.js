@@ -5,6 +5,7 @@ import { shopifyCsvToRaw } from "./csv.js";
 import { createMargin, MARKETS } from "./margin.js";
 import { createAnalysis } from "./analysis.js";
 import { detailOf, more, todoFor, warnCard } from "./ui.js";
+import { createChat } from "./chat.js";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "TRY", "CAD", "AUD"];
 const BUCKETS = ["general", "electronics", "apparel", "footwear", "home_goods", "toys", "beauty", "jewelry"];
@@ -100,7 +101,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
 
   function fresh(extra) {
     state = { steps: [], catalog: null, info: null, currency: null, currencySource: null, error: null, failedPages: 0, busy: true, ticket: null, buckets: {}, excluded: [], excludedCount: 0, ...extra };
-    margin.reset(); ai.reset(); showBest = false; autoSwitched = false; closeSheet(false);
+    margin.reset(); ai.reset(); showBest = false; autoSwitched = false; closeSheet(false); chat.reset();
     setTab("analyze");
     if ($("advanced")) { $("advanced").open = false; $("csvBox").open = false; }
     const hm = Number($("homeMarkup")?.value);
@@ -495,6 +496,8 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     }
     bind();
     renderSheet();
+    chat.setVisible(chatAllowed());
+    chat.render();
     if (!preset && state && (state.error || state.catalog?.route === "none")) { $("advanced").open = true; $("csvBox").open = true; }
   }
 
@@ -511,6 +514,15 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
   let sheetId = null;
   const outside = () => [document.querySelector("header"), main(), document.getElementById("tabbar")].filter(Boolean);
 
+  // Report chat (floating button, bottom right). Context = this report only; risky-claim quotes are store text.
+  const chatClaims = () => state.catalog.products.flatMap((p) => (ai.result(p.id)?.claims || []).map((c) => ({ product: p.title, category: c.category, quote: c.quote }))).slice(0, 8);
+  const chat = createChat({
+    api, t, esc, getLang, preset, outside,
+    body: () => ({ ...summaryBody(), claims: chatClaims() }),
+    onAnswer: () => refreshHealth(),
+  });
+  const chatAllowed = () => ready() && tab !== "analyze" && !sheetId && !printing;
+
   function renderSheet() {
     const p = sheetId && state?.catalog?.products.find((x) => x.id === sheetId);
     if (!p) { if (!sheet.hidden) closeSheet(false); return; }
@@ -523,6 +535,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
   }
   function openSheet(id) {
     sheetId = id;
+    chat.setVisible(false);
     sheet.hidden = false;
     outside().forEach((el) => (el.inert = true));
     renderSheet();
@@ -535,6 +548,7 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     sheet.classList.remove("open");
     sheet.hidden = true;
     outside().forEach((el) => (el.inert = false));
+    chat.setVisible(chatAllowed());
     if (restoreFocus && id) document.querySelector(`[data-sheet="${CSS.escape(id)}"]`)?.focus();
   }
   sheet.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closeSheet(); });

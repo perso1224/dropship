@@ -23,7 +23,7 @@ export function more({ t }, html) {
 export function todoFor(t, err) {
   const c = err?.code || "";
   if (["llm_not_configured", "llm_auth"].includes(c)) return t("todo_llm_config");
-  if (["llm_daily_limit", "limit_ip", "limit_global"].includes(c)) return t("todo_limit");
+  if (["llm_daily_limit", "chat_daily_limit", "limit_ip", "limit_global"].includes(c)) return t("todo_limit");
   if (c === "ticket_invalid") return t("todo_restart");
   if (c.startsWith("llm_") || c === "network") return t("todo_llm_busy");
   return t("todo_retry");
