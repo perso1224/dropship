@@ -36,6 +36,7 @@ export function onRender(fn) { renderers.push(fn); }
 function render() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => el.setAttribute("aria-label", t(el.dataset.i18nAria)));
   document.querySelectorAll("button.lang").forEach((b) => { b.classList.toggle("on", b.dataset.lang === lang); b.setAttribute("aria-pressed", String(b.dataset.lang === lang)); });
   document.title = t("app_title");
   renderStatus();
@@ -62,15 +63,22 @@ export async function refreshHealth() {
   return r;
 }
 
+/** Login screen: no tab bar and no view switch. */
+function setLocked(locked) {
+  $("app").hidden = locked;
+  $("login").hidden = !locked;
+  $("tabbar").hidden = locked;
+  $("viewSlot").hidden = locked;
+}
+
 function showLogin(msg = "") {
-  $("app").hidden = true;
-  $("login").hidden = false;
+  setLocked(true);
   $("loginMsg").textContent = msg;
 }
 
 async function tryEnter() {
   const r = await refreshHealth();
-  if (r.ok) { $("login").hidden = true; $("app").hidden = false; return; }
+  if (r.ok) { setLocked(false); return; }
   const code = r.data?.error?.code;
   showLogin(code === "access_not_configured" ? t("code_not_configured")
     : code === "network" ? t("network_error")

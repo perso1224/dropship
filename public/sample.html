@@ -4,21 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#008060">
+<meta name="theme-color" content="#ffffff">
 <title>Store Reality Check — sample</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="langs" role="group" aria-label="Language">
-    <button type="button" class="lang" data-lang="tr">TR</button>
-    <button type="button" class="lang" data-lang="en">EN</button>
+<header class="appbar">
+  <div class="barrow">
+    <h1 data-i18n="sample_page_title"></h1>
+    <div class="langs" role="group" aria-label="Dil / Language">
+      <button type="button" class="lang" data-lang="tr" aria-label="Türkçe">TR</button>
+      <button type="button" class="lang" data-lang="en" aria-label="English">EN</button>
+    </div>
   </div>
-  <h1 data-i18n="sample_page_title"></h1>
-  <p class="tagline"><a href="/" data-i18n="sample_back"></a></p>
+  <div id="viewSlot"></div>
 </header>
-<main><div id="workspace"></div></main>
-<footer data-i18n="footer"></footer>
+<main id="main"><div id="workspace"></div></main>
+<nav id="tabbar" class="tabbar"></nav>
 <script type="module" src="/sample.js"></script>
 </body>
 </html>

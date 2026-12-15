@@ -10,7 +10,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const retryable = (e) => ["llm_rate_limited", "llm_timeout", "llm_network", "llm_bad_response", "llm_invalid_output", "network"].includes(e?.code)
   || (e?.code === "llm_http" && (e.httpStatus === 429 || e.httpStatus >= 500));
 const STOP = ["llm_not_configured", "llm_daily_limit", "llm_auth", "limit_ip", "limit_global", "ticket_invalid"];
-const SEV_ICON = { high: "🔴", medium: "🟡", low: "🔵" };
 
 export function createAnalysis({ api, t, esc, onChange }) {
   const st = {
@@ -119,21 +118,24 @@ export function createAnalysis({ api, t, esc, onChange }) {
   }
 
   /** One line per problem (icon + title); the explanation opens on tap. */
-  const problemList = (ps) => `<ol class="problems">${ps.map((p) => `<li><details><summary>${SEV_ICON[p.severity] || ""} ${esc(p.title)}</summary><p>${esc(p.text)}</p></details></li>`).join("")}</ol>`;
+  const SEV = { high: ["red", "!!"], medium: ["yellow", "!"], low: ["blue", "i"] };
+  const sevMark = (s) => (SEV[s] ? `<span class="dot ${SEV[s][0]}" aria-hidden="true">${SEV[s][1]}</span><span class="sr-only">${t(`risk_${s}`)}: </span>` : "");
+  const problemList = (ps) => `<ol class="problems">${ps.map((p) => `<li><details><summary>${sevMark(p.severity)} ${esc(p.title)}</summary><p>${esc(p.text)}</p></details></li>`).join("")}</ol>`;
 
   /** Top problems: the LLM summary when we have it, otherwise rule-based lines from the engine numbers. */
-  function problemsHtml(fallback, stale, canRefresh) {
+  function problemsHtml(fallback, stale, canRefresh, folded = false) {
     let body;
     if (st.summaryRunning) body = `<p class="muted">⏳ ${t("ai_summary_running")}</p>`;
     else if (st.summary) {
       body = `${problemList(st.summary)}${more({ t }, `<p>${t("ai_summary_note")}</p>`)}`;
-      if (stale) body += `<p class="warn">${t("ai_summary_stale")}</p>${canRefresh ? `<button type="button" class="secondary" id="sumRefresh">${t("ai_summary_refresh")}</button>` : ""}`;
+      if (stale) body += `<p class="warn">${t("ai_summary_stale")}</p>${canRefresh ? `<button type="button" class="secondary" id="sumRefresh" aria-label="${esc(t("ai_summary_refresh"))}">${t("ai_summary_refresh")}</button>` : ""}`;
     } else {
       body = `${problemList(fallback)}${more({ t }, `<p>${t("problems_rule_based")}</p>`)}
         ${st.summaryError ? warnCard({ t, esc }, `${t("ai_summary_failed")}: ${errLine(st.summaryError)}`, todoFor(t, st.summaryError), detailOf(st.summaryError),
-          { inline: true, extra: canRefresh ? `<button type="button" class="secondary" id="sumRefresh">${t("ai_summary_retry")}</button>` : "" }) : ""}`;
+          { inline: true, extra: canRefresh ? `<button type="button" class="secondary" id="sumRefresh" aria-label="${esc(t("ai_summary_retry"))}">${t("ai_summary_retry")}</button>` : "" }) : ""}`;
     }
-    return `<section class="card"><h2>${t("problems_title")}</h2>${body}</section>`;
+    return folded ? `<details class="card acc"><summary><h2>${t("problems_title")}</h2></summary>${body}</details>`
+      : `<section class="card"><h2>${t("problems_title")}</h2>${body}</section>`;
   }
 
   function claimsList(r, max = 5) {

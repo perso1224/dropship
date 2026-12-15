@@ -36,35 +36,44 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
   const recompute = () => (state?.catalog?.products?.length && !state.busy ? margin.compute(priced(), state.currency, markets) : Promise.resolve());
   const summaryBody = () => ({ ticket: state.ticket, lang: getLang(), ...margin.bodyFor(priced(), state.currency, markets), analysis: ai.counts(state.catalog.products) });
 
-  root.innerHTML = preset ? `<section id="out" aria-live="polite"></section>` : `
-    <section class="card no-print" id="inputCard">
-      <form id="urlForm">
-        <label for="url" class="sr-only" data-i18n="url_label"></label>
-        <input id="url" class="big" type="text" inputmode="url" enterkeyhint="go" autocapitalize="off" autocomplete="url" spellcheck="false" required>
-        <button type="submit" class="primary big" id="go" data-i18n="analyze"></button>
-      </form>
-      <a class="button secondary" href="/sample.html" data-i18n="sample_link"></a>
-      <details id="advanced">
-        <summary data-i18n="advanced"></summary>
-        <details id="csvBox" class="sub">
-          <summary data-i18n="csv_label"></summary>
-          <p class="muted" data-i18n="or_csv"></p>
-          <input id="csvFile" type="file" accept=".csv,text/csv">
-          <label for="csvCur" data-i18n="csv_currency"></label>
-          <select id="csvCur">${CURRENCIES.map((c) => `<option>${c}</option>`).join("")}</select>
-          <button type="button" class="primary" id="csvGo" data-i18n="csv_upload"></button>
+  // Panel "analyze" holds the input (or, in the sample, the sample note); #out holds the report tabs.
+  root.innerHTML = `
+    <div class="tabpanel" id="panel-analyze" role="tabpanel" aria-labelledby="tab-analyze">
+      ${preset ? "" : `
+      <section class="card no-print" id="inputCard">
+        <p class="tagline" data-i18n="tagline"></p>
+        <form id="urlForm">
+          <label for="url" class="sr-only" data-i18n="url_label"></label>
+          <input id="url" class="big" type="text" inputmode="url" enterkeyhint="go" autocapitalize="off" autocomplete="url" spellcheck="false" required>
+          <button type="submit" class="primary big" id="go" data-i18n="analyze" data-i18n-aria="analyze"></button>
+        </form>
+        <a class="button secondary" href="/sample.html" data-i18n="sample_link" data-i18n-aria="sample_link"></a>
+        <details id="advanced">
+          <summary data-i18n="advanced"></summary>
+          <details id="csvBox" class="sub">
+            <summary data-i18n="csv_label"></summary>
+            <p class="muted" data-i18n="or_csv"></p>
+            <label for="csvFile" class="sr-only" data-i18n="csv_label"></label>
+            <input id="csvFile" type="file" accept=".csv,text/csv">
+            <label for="csvCur" data-i18n="csv_currency"></label>
+            <select id="csvCur">${CURRENCIES.map((c) => `<option>${c}</option>`).join("")}</select>
+            <button type="button" class="primary" id="csvGo" data-i18n="csv_upload" data-i18n-aria="csv_upload"></button>
+          </details>
+          <fieldset class="markets"><legend data-i18n="markets_label"></legend>
+            ${MARKETS.map((m) => `<label class="chk"><input type="checkbox" name="mk" value="${m}" ${markets.includes(m) ? "checked" : ""}> <span data-i18n="market_${m}"></span></label>`).join("")}
+          </fieldset>
+          <label for="homeMarkup"><span data-i18n="a_markup"></span>: <strong id="homeMarkupVal"></strong></label>
+          <input id="homeMarkup" type="range" min="1.5" max="5" step="0.1" value="2.5">
+          <p class="muted" data-i18n="home_markup_help"></p>
+          <p id="status" class="muted"></p>
+          <button id="logout" type="button" class="secondary" data-i18n="logout" data-i18n-aria="logout"></button>
         </details>
-        <fieldset class="markets"><legend data-i18n="markets_label"></legend>
-          ${MARKETS.map((m) => `<label class="chk"><input type="checkbox" name="mk" value="${m}" ${markets.includes(m) ? "checked" : ""}> <span data-i18n="market_${m}"></span></label>`).join("")}
-        </fieldset>
-        <label for="homeMarkup"><span data-i18n="a_markup"></span>: <strong id="homeMarkupVal"></strong></label>
-        <input id="homeMarkup" type="range" min="1.5" max="5" step="0.1" value="2.5">
-        <p class="muted" data-i18n="home_markup_help"></p>
-        <p id="status" class="muted"></p>
-        <button id="logout" type="button" class="secondary" data-i18n="logout"></button>
-      </details>
-    </section>
-    <section id="out" aria-live="polite"></section>`;
+      </section>`}
+      <div id="runOut" aria-live="polite"></div>
+      ${preset ? `<a class="button secondary" href="/" data-i18n="sample_back" data-i18n-aria="sample_back"></a>` : ""}
+      <p class="muted disclaimer" data-i18n="footer"></p>
+    </div>
+    <div id="out"></div>`;
 
   const $ = (id) => document.getElementById(id);
 
@@ -91,13 +100,12 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
 
   function fresh(extra) {
     state = { steps: [], catalog: null, info: null, currency: null, currencySource: null, error: null, failedPages: 0, busy: true, ticket: null, buckets: {}, excluded: [], excludedCount: 0, ...extra };
-    margin.reset(); ai.reset(); showBest = false; tab = "summary"; openRows.clear();
+    margin.reset(); ai.reset(); showBest = false; autoSwitched = false; closeSheet(false);
+    setTab("analyze");
     if ($("advanced")) { $("advanced").open = false; $("csvBox").open = false; }
     const hm = Number($("homeMarkup")?.value);
     if (Number.isFinite(hm) && hm !== 2.5) margin.state.overrides.markup = hm;
     setBusy(true);
-    // On a phone the input card fills the screen: jump to the progress list.
-    requestAnimationFrame(() => $("out").scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   /** Gift cards and digital goods: listed apart, never sent to the margin engine or the AI. */
@@ -220,10 +228,44 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
   // ---------- rendering ----------
   const money = (v, cur) => (v == null ? t("no_price") : cur ? new Intl.NumberFormat(getLang() === "tr" ? "tr-TR" : "en-US", { style: "currency", currency: cur }).format(v) : v.toFixed(2));
   const bucketOf = (id) => state.buckets[id] ?? ai.result(id)?.bucket ?? "general";
-  const TABS = ["summary", "products", "risks", "assumptions"];
-  let tab = "summary";
-  const openRows = new Set();
   const ui = { t, esc };
+  const main = () => document.getElementById("main");
+
+  // App-style navigation: one tab visible at a time, the bottom bar switches, each tab keeps its scroll.
+  const SVG = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
+  const NAV = [
+    ["analyze", SVG('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>')],
+    ["summary", SVG('<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>')],
+    ["products", SVG('<path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>')],
+    ["risks", SVG('<path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.01"/>')],
+    ["assumptions", SVG('<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>')],
+  ];
+  let tab = preset ? "summary" : "analyze";
+  let autoSwitched = false;
+  let printing = false;
+  const scrollByTab = {};
+
+  function setTab(k, focusPanel = false) {
+    const m = main();
+    if (m) scrollByTab[tab] = m.scrollTop;
+    tab = k;
+    draw();
+    if (m) m.scrollTop = scrollByTab[k] || 0;
+    if (focusPanel) document.getElementById(`tab-${k}`)?.focus();
+  }
+
+  function chromeHtml() {
+    const bar = document.getElementById("tabbar");
+    if (bar) {
+      bar.setAttribute("aria-label", t("nav_label"));
+      bar.innerHTML = `<div class="tabbar-in" role="tablist">${NAV.map(([k, icon]) => `<button type="button" role="tab" id="tab-${k}" class="navtab ${tab === k ? "on" : ""}" data-tab="${k}"
+        aria-controls="panel-${k}" aria-selected="${tab === k}" tabindex="${tab === k ? 0 : -1}" aria-label="${esc(t(`tab_${k}`))}">${icon}<span class="nl">${t(`nav_${k}`)}</span></button>`).join("")}</div>`;
+    }
+    const slot = document.getElementById("viewSlot");
+    if (slot) slot.innerHTML = `<div class="seg2" role="group" aria-label="${esc(t("view_label"))}">
+      <button type="button" class="seg ${view === "simple" ? "on" : ""}" data-view="simple" aria-pressed="${view === "simple"}" aria-label="${esc(t("view_simple"))}">${t("view_simple")}</button>
+      <button type="button" class="seg ${view === "pro" ? "on" : ""}" data-view="pro" aria-pressed="${view === "pro"}" aria-label="${esc(t("view_pro"))}">${t("view_pro")}</button></div>`;
+  }
 
   function stepsHtml() {
     const done = !state.busy && !ai.st.running && !ai.st.summaryRunning && state.steps.every((s) => s.status !== "run");
@@ -233,44 +275,34 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
       : `<section class="card">${list}</section>`;
   }
 
-  function toolbar() {
-    return `<div class="toolbar no-print" role="group" aria-label="${esc(t("view_label"))}">
-      <button type="button" class="seg ${view === "simple" ? "on" : ""}" data-view="simple" aria-pressed="${view === "simple"}">${t("view_simple")}</button>
-      <button type="button" class="seg ${view === "pro" ? "on" : ""}" data-view="pro" aria-pressed="${view === "pro"}">${t("view_pro")}</button>
-      <button type="button" class="secondary icon" id="print" aria-label="${esc(t("print"))}">🖨 <span class="lbl">${t("print")}</span></button>
-    </div>`;
-  }
-
   const banner = () => `<section class="card banner" role="note"><strong>⚠ ${t("estimate_banner_title")}</strong>${more({ t }, `<p>${t("estimate_banner")}</p>`)}</section>`;
 
-  /** Sticky strip: product count, products per traffic light (worst market), listing risk. */
-  function stripHtml() {
+  /** Listing risk from the share of AI-checked products with risky claims. */
+  function riskHtml() {
+    const c = ai.counts(state.catalog.products);
+    if (ai.st.running && !c.analysed) return `<span aria-hidden="true">⏳</span> <span>${t("report_preparing")}</span>`;
+    if (!c.analysed) return "–";
+    const level = c.withClaims / c.analysed >= 0.3 ? "high" : c.withClaims > 0 ? "medium" : "low";
+    const mark = { high: ["red", "!!"], medium: ["yellow", "!"], low: ["green", "✓"] }[level];
+    return `<span class="dot ${mark[0]}" aria-hidden="true">${mark[1]}</span> <strong class="risk ${level}">${t(`risk_${level}`)}</strong> <span class="muted">(${c.withClaims}/${c.analysed})</span>`;
+  }
+
+  /** Summary tab head: one big margin number (weakest market), product counts per light, listing risk. */
+  function heroHtml() {
+    const res = margin.state.result;
+    const worst = [...res.summary].sort((a, b) => a.medianMargin - b.medianMargin)[0];
     const ps = state.catalog.products;
     const n = { green: 0, yellow: 0, red: 0 };
     for (const p of ps) { const l = margin.worstLight(p.id); if (l) n[l]++; }
-    const c = ai.counts(ps);
-    let risk;
-    if (ai.st.running && !c.analysed) risk = "⏳";
-    else if (!c.analysed) risk = "–";
-    else {
-      const level = c.withClaims / c.analysed >= 0.3 ? "high" : c.withClaims > 0 ? "medium" : "low";
-      risk = `<span class="risk ${level}">${t(`risk_${level}`)}</span> <span class="muted">(${c.withClaims}/${c.analysed})</span>`;
-    }
-    return `<div class="strip" id="rtop">
-      <span class="sn"><strong>${ps.length}</strong> ${t("strip_products")}</span>
-      <span class="pill green" title="${esc(t("light_green"))}">${margin.DOT.green} ${n.green}</span>
-      <span class="pill yellow" title="${esc(t("light_yellow"))}">${margin.DOT.yellow} ${n.yellow}</span>
-      <span class="pill red" title="${esc(t("light_red"))}">${margin.DOT.red} ${n.red}</span>
-      <span class="sr">${t("strip_risk")}: ${risk}</span>
-      <span class="badge est">${t("estimate")}</span>
-    </div>`;
+    return `<section class="card hero">
+      ${worst ? `<p class="muted">${t("v_margin")} · ${esc(fmt("hero_worst", { market: t(`market_${worst.market}`) }))}</p>
+      <p class="bignum ${worst.light}">${margin.pct(worst.medianMargin)}</p>
+      <p class="herolight">${margin.DOT[worst.light]} <strong>${t(`light_${worst.light}`)}</strong> <span class="badge est">${t("estimate")}</span></p>` : ""}
+      <p class="muted">${esc(fmt("hero_counts", { n: ps.length }))}</p>
+      <ul class="counts">${["green", "yellow", "red"].map((l) => `<li class="pill ${l}">${margin.DOT[l]} <strong>${n[l]}</strong> ${t(`light_${l}`)}</li>`).join("")}</ul>
+      <p class="riskline">${t("strip_risk")}: ${riskHtml()}</p>
+    </section>`;
   }
-
-  function tabsHtml() {
-    return `<div class="tabs no-print" role="tablist">${TABS.map((k) => `<button type="button" role="tab" class="tab ${tab === k ? "on" : ""}" data-tab="${k}" aria-selected="${tab === k}">${t(`tab_${k}`)}</button>`).join("")}</div>`;
-  }
-
-  const panel = (k, html) => `<div class="tabpanel" role="tabpanel" data-panel="${k}" ${tab === k ? "" : "hidden"}><h2 class="print-only">${t(`tab_${k}`)}</h2>${html}</div>`;
 
   function storeCard() {
     const c = state.catalog, i = state.info;
@@ -309,35 +341,38 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     return ps;
   }
 
-  /** One compact row per product; tapping opens the details in place (accordion, closed by default). */
+  /** Everything about one product (bottom sheet and print). */
+  function productBody(p) {
+    const r = ai.result(p.id);
+    return `<p>${money(p.price, state.currency)}${p.priceMax && p.priceMax !== p.price ? ` – ${money(p.priceMax, state.currency)}` : ""}${p.compareAtPrice ? ` <s class="muted">${money(p.compareAtPrice, state.currency)}</s>` : ""} · ${bucketBadge(p.id)}</p>
+      <div class="meta">${p.productType ? `<span class="badge">${esc(p.productType)}</span>` : ""}<span class="badge">${p.imagesCount} ${t("images")}</span><span class="badge">${p.variantsCount} ${t("variants")}</span><span class="badge">${t("gtin")} ${p.gtin ? "✔" : "✖"}</span></div>
+      <p class="muted">${p.descriptionLength ? esc(fmt("desc_chars", { n: p.descriptionLength })) : t("no_desc")}</p>
+      ${r?.claims.length ? `<p class="warn">⚠ ${esc(fmt("claims_n", { n: r.claims.length }))}</p>` : ""}
+      ${state.currency ? margin.productLines(p.id, state.currency) : ""}
+      ${r ? `<h3>${t("risks_title")} <span class="badge">${t("ai_badge")}</span></h3>${r.claims.length ? ai.claimsList(r) : `<p class="muted">${t("no_claims")}</p>`}${ai.gpsrLine(r)}${r.gpsr.missing.length ? `<p class="muted">${t("gpsr_missing")}: ${esc(r.gpsr.missing.join(", "))}</p>` : ""}` : ""}`;
+  }
+
+  /** One compact row per product (name, margin, light); tapping opens the bottom sheet. */
   function productRows() {
     const ps = sortedProducts();
     return `<section class="card rows">
       <div class="rowshead">
         <h2>${t("products")}</h2>
-        <div class="toolbar no-print"><button type="button" class="seg ${showBest ? "" : "on"}" data-best="0">${t("worst_tab")}</button><button type="button" class="seg ${showBest ? "on" : ""}" data-best="1">${t("best_tab")}</button></div>
+        <div class="toolbar no-print" role="group" aria-label="${esc(t("sort_label"))}"><button type="button" class="seg ${showBest ? "" : "on"}" data-best="0" aria-pressed="${!showBest}" aria-label="${esc(t("worst_tab"))}">${t("worst_tab")}</button><button type="button" class="seg ${showBest ? "on" : ""}" data-best="1" aria-pressed="${showBest}" aria-label="${esc(t("best_tab"))}">${t("best_tab")}</button></div>
       </div>
-      ${ps.map((p) => {
-        const r = ai.result(p.id);
+      <ul class="plainlist">${ps.map((p) => {
         const light = margin.worstLight(p.id);
         const wm = margin.worstMargin(p.id);
-        return `<details class="prow" data-id="${esc(p.id)}" ${openRows.has(p.id) ? "open" : ""}>
-          <summary>
-            <span class="pname">${esc(p.title)}</span>
-            <span class="pm ${light || ""}">${wm == null ? "–" : margin.pct(wm)}</span>
-            <span class="lbadge ${light || "none"}" aria-label="${esc(light ? t(`light_${light}`) : t("no_price"))}">${light ? margin.DOT[light] : "–"}</span>
-          </summary>
-          <div class="pbody">
-            <p>${money(p.price, state.currency)}${p.priceMax && p.priceMax !== p.price ? ` – ${money(p.priceMax, state.currency)}` : ""}${p.compareAtPrice ? ` <s class="muted">${money(p.compareAtPrice, state.currency)}</s>` : ""} · ${bucketBadge(p.id)}</p>
-            <div class="meta">${p.productType ? `<span class="badge">${esc(p.productType)}</span>` : ""}<span class="badge">${p.imagesCount} ${t("images")}</span><span class="badge">${p.variantsCount} ${t("variants")}</span><span class="badge">${t("gtin")} ${p.gtin ? "✔" : "✖"}</span></div>
-            <p class="muted">${p.descriptionLength ? esc(fmt("desc_chars", { n: p.descriptionLength })) : t("no_desc")}</p>
-            ${r?.claims.length ? `<p class="warn">⚠ ${esc(fmt("claims_n", { n: r.claims.length }))}</p>` : ""}
-            ${state.currency ? margin.productLines(p.id, state.currency) : ""}
-            ${r ? `<h3>${t("risks_title")} <span class="badge">${t("ai_badge")}</span></h3>${r.claims.length ? ai.claimsList(r) : `<p class="muted">${t("no_claims")}</p>`}${ai.gpsrLine(r)}${r.gpsr.missing.length ? `<p class="muted">${t("gpsr_missing")}: ${esc(r.gpsr.missing.join(", "))}</p>` : ""}` : ""}
-          </div>
-        </details>`;
-      }).join("")}
+        const m = wm == null ? "–" : margin.pct(wm);
+        const lbl = light ? t(`light_${light}`) : t("no_price");
+        return `<li><button type="button" class="prow" data-sheet="${esc(p.id)}" aria-haspopup="dialog" aria-label="${esc(`${p.title}: ${m}, ${lbl}`)}">
+          <span class="pname">${esc(p.title)}</span>
+          <span class="pm ${light || ""}">${m}</span>
+          <span class="lbadge">${light ? margin.DOT[light] : "–"}</span>
+        </button></li>`;
+      }).join("")}</ul>
       <div class="rowsfoot">${more({ t }, `<p>${t("rows_help")}</p><p>${t("gpsr_disclaimer")}</p>`)}</div>
+      ${printing ? `<div class="print-only">${ps.map((p) => `<h3>${esc(p.title)}</h3>${productBody(p)}`).join("")}</div>` : ""}
     </section>`;
   }
 
@@ -408,39 +443,109 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     return warnCard(ui, t("fail_title"), t("fail_hint"), lines.join("\n"));
   }
 
-  function draw() {
-    const out = $("out");
-    if (!state) { out.innerHTML = ""; return; }
-    let h = preset ? `<section class="card banner sample" role="note"><strong>${t("sample_title")}</strong>${more({ t }, `<p>${t("sample_note")}</p>`)}</section>` : stepsHtml();
+  const ready = () => Boolean(state && !state.error && state.catalog?.products.length && !state.busy && state.currency && margin.state.result);
+
+  /** Analyze tab, below the input: progress, errors, and what is needed before the report can show. */
+  function analyzeHtml() {
+    if (preset) return `<section class="card banner sample" role="note"><strong>${t("sample_title")}</strong>${more({ t }, `<p>${t("sample_note")}</p>`)}</section>`;
+    if (!state) return "";
     const c = state.catalog;
-    const pro = view === "pro";
-    if (state.error || (c && c.route === "none" && !state.busy)) h += failCard();
-    else if (c && c.products.length) {
-      if (!state.busy && state.currency && margin.state.result) {
-        const stale = !preset && Boolean(ai.st.summary) && JSON.stringify(summaryBody()) !== ai.st.summaryKey;
-        h += toolbar()
-          + `<div class="sticky">${stripHtml()}${tabsHtml()}</div>`
-          + panel("summary", banner() + ai.failureCard() + margin.verdictHtml(state.currency)
-            + ai.problemsHtml(fallbackProblems(), stale, !ai.st.running && !ai.st.summaryRunning) + storeCard())
-          + panel("products", (pro ? proTable() : "") + productRows() + excludedCard())
-          + panel("risks", ai.failureCard() + ai.risksCard(c.products, pro))
-          + panel("assumptions", margin.assumptionsHtml(state.currency, pro));
-      } else {
-        h += (margin.state.error ? warnCard(ui, t("margin_failed"), t("todo_retry"), margin.state.error) : "")
-          + (margin.state.loading ? `<section class="card"><p class="muted">⏳ ${t("margin_loading")}</p></section>` : "")
-          + storeCard() + plainProducts();
-      }
+    let h = stepsHtml();
+    if (state.error || (c && c.route === "none" && !state.busy)) return h + failCard();
+    if (ready()) return h + `<button type="button" class="primary" data-go="summary" aria-label="${esc(t("see_report"))}">${t("see_report")}</button>`;
+    if (c && c.products.length) {
+      h += (margin.state.error ? warnCard(ui, t("margin_failed"), t("todo_retry"), margin.state.error) : "")
+        + (margin.state.loading ? `<section class="card"><p class="muted">⏳ ${t("margin_loading")}</p></section>` : "")
+        + storeCard() + plainProducts();
     }
-    out.innerHTML = h;
+    return h;
+  }
+
+  /** Report tabs before a report exists. */
+  function emptyHtml() {
+    const busy = state && (state.busy || margin.state.loading || ai.st.running);
+    return `<section class="card empty"><p>${busy ? `<span aria-hidden="true">⏳</span> ${t("report_preparing")}` : t("report_empty")}</p>
+      <button type="button" class="secondary" data-go="analyze" aria-label="${esc(t("go_analyze"))}">${t("go_analyze")}</button></section>`;
+  }
+
+  const panel = (k, html) => `<div class="tabpanel" id="panel-${k}" role="tabpanel" aria-labelledby="tab-${k}" ${tab === k || printing ? "" : "hidden"}><h2 class="print-only">${t(`tab_${k}`)}</h2>${html}</div>`;
+
+  function reportHtml() {
+    const pro = view === "pro";
+    if (!ready()) return ["summary", "products", "risks", "assumptions"].map((k) => panel(k, emptyHtml())).join("");
+    const c = state.catalog;
+    const stale = !preset && Boolean(ai.st.summary) && JSON.stringify(summaryBody()) !== ai.st.summaryKey;
+    return panel("summary", heroHtml() + ai.failureCard() + banner() + margin.verdictHtml(state.currency, true)
+        + ai.problemsHtml(fallbackProblems(), stale, !ai.st.running && !ai.st.summaryRunning, true) + storeCard()
+        + `<button type="button" class="secondary no-print" id="print" aria-label="${esc(t("print"))}">${t("print")}</button>`)
+      + panel("products", (pro ? proTable() : "") + productRows() + excludedCard())
+      + panel("risks", ai.failureCard() + ai.risksCard(c.products, pro))
+      + panel("assumptions", margin.assumptionsHtml(state.currency, pro));
+  }
+
+  function draw() {
+    if (!preset && ready() && !autoSwitched) { autoSwitched = true; scrollByTab[tab] = main()?.scrollTop || 0; tab = "summary"; if (main()) main().scrollTop = 0; }
+    chromeHtml();
+    $("panel-analyze").hidden = tab !== "analyze" && !printing;
+    $("runOut").innerHTML = analyzeHtml();
+    $("out").innerHTML = reportHtml();
     if (preset) {
       // Read-only: nothing may trigger a calculation or a call.
-      out.querySelectorAll("input, select, #sumRefresh").forEach((el) => { el.disabled = true; });
-      bind();
-      return;
+      document.querySelectorAll("#out input, #out select, #sumRefresh").forEach((el) => { el.disabled = true; });
     }
     bind();
-    if (state.error || c?.route === "none") { $("advanced").open = true; $("csvBox").open = true; }
+    renderSheet();
+    if (!preset && state && (state.error || state.catalog?.route === "none")) { $("advanced").open = true; $("csvBox").open = true; }
   }
+
+  // ---------- bottom sheet (product details) ----------
+  const sheet = document.createElement("div");
+  sheet.id = "sheet"; sheet.className = "sheet"; sheet.hidden = true;
+  sheet.innerHTML = `<div class="sheet-backdrop" data-close></div>
+    <section class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <div class="sheet-head"><h2 id="sheetTitle"></h2><button type="button" class="close" data-close>✕</button></div>
+      <div class="sheet-body" id="sheetBody" tabindex="-1"></div>
+    </section>`;
+  document.body.appendChild(sheet);
+  let sheetId = null;
+  const outside = () => [document.querySelector("header"), main(), document.getElementById("tabbar")].filter(Boolean);
+
+  function renderSheet() {
+    const p = sheetId && state?.catalog?.products.find((x) => x.id === sheetId);
+    if (!p) { if (!sheet.hidden) closeSheet(false); return; }
+    const body = sheet.querySelector(".sheet-body");
+    const top = body.scrollTop;
+    sheet.querySelector("#sheetTitle").textContent = p.title;
+    sheet.querySelector(".close").setAttribute("aria-label", t("close"));
+    body.innerHTML = productBody(p);
+    body.scrollTop = top;
+  }
+  function openSheet(id) {
+    sheetId = id;
+    sheet.hidden = false;
+    outside().forEach((el) => (el.inert = true));
+    renderSheet();
+    requestAnimationFrame(() => sheet.classList.add("open"));
+    sheet.querySelector(".close").focus();
+  }
+  function closeSheet(restoreFocus = true) {
+    const id = sheetId;
+    sheetId = null;
+    sheet.classList.remove("open");
+    sheet.hidden = true;
+    outside().forEach((el) => (el.inert = false));
+    if (restoreFocus && id) document.querySelector(`[data-sheet="${CSS.escape(id)}"]`)?.focus();
+  }
+  sheet.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closeSheet(); });
+  sheet.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closeSheet(); return; }
+    if (e.key !== "Tab") return;
+    const f = [...sheet.querySelectorAll('button, a[href], summary, select, input, [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent);
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  });
 
   function bind() {
     const cur = $("cur");
@@ -454,13 +559,8 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     margin.bind(recompute);
     document.querySelectorAll("[data-view]").forEach((b) => (b.onclick = () => { view = b.dataset.view; localStorage.setItem(VIEW_KEY, view); draw(); }));
     document.querySelectorAll("[data-best]").forEach((b) => (b.onclick = () => { showBest = b.dataset.best === "1"; draw(); }));
-    document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => {
-      tab = b.dataset.tab;
-      draw();
-      const top = $("rtop");
-      if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
-    }));
-    document.querySelectorAll("details.prow").forEach((d) => d.addEventListener("toggle", () => { if (d.open) openRows.add(d.dataset.id); else openRows.delete(d.dataset.id); }));
+    document.querySelectorAll("[data-tab], [data-go]").forEach((b) => (b.onclick = () => setTab(b.dataset.tab || b.dataset.go, Boolean(b.dataset.go))));
+    document.querySelectorAll("[data-sheet]").forEach((b) => (b.onclick = () => openSheet(b.dataset.sheet)));
     document.querySelectorAll("select.bsel").forEach((s) => (s.onchange = () => { state.buckets[s.dataset.id] = s.value; recompute(); }));
     const pr = $("print");
     if (pr) pr.onclick = () => window.print();
@@ -468,9 +568,21 @@ export function mountReport({ api, t, getLang, onRender, refreshHealth, preset =
     if (sr) sr.onclick = async () => { sr.disabled = true; await ai.summarize(summaryBody()); refreshHealth(); };
   }
 
-  // Print every tab with every product open; restore afterwards.
-  window.addEventListener("beforeprint", () => document.querySelectorAll("#out details").forEach((d) => { d.dataset.wasOpen = d.open ? "1" : ""; d.open = true; }));
-  window.addEventListener("afterprint", () => document.querySelectorAll("#out details").forEach((d) => { d.open = d.dataset.wasOpen === "1"; }));
+  // Arrow keys move between bottom tabs (WAI-ARIA tabs pattern).
+  document.getElementById("tabbar")?.addEventListener("keydown", (e) => {
+    const i = NAV.findIndex(([k]) => k === tab);
+    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? NAV.length - 1 : null;
+    if (j == null) return;
+    e.preventDefault();
+    setTab(NAV[(j + NAV.length) % NAV.length][0], true);
+  });
+
+  // Print: every tab, every product detail, every fold open; restore afterwards.
+  window.addEventListener("beforeprint", () => {
+    printing = true; draw();
+    document.querySelectorAll("#workspace details").forEach((d) => (d.open = true));
+  });
+  window.addEventListener("afterprint", () => { printing = false; draw(); });
 
   if (preset) {
     state = {

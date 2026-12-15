@@ -4,30 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#008060">
+<meta name="theme-color" content="#ffffff">
 <title>Store Reality Check</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="langs" role="group" aria-label="Language">
-    <button type="button" class="lang" data-lang="tr">TR</button>
-    <button type="button" class="lang" data-lang="en">EN</button>
+<header class="appbar">
+  <div class="barrow">
+    <h1 data-i18n="app_title"></h1>
+    <div class="langs" role="group" aria-label="Dil / Language">
+      <button type="button" class="lang" data-lang="tr" aria-label="Türkçe">TR</button>
+      <button type="button" class="lang" data-lang="en" aria-label="English">EN</button>
+    </div>
   </div>
-  <h1 data-i18n="app_title"></h1>
-  <p class="tagline" data-i18n="tagline"></p>
+  <div id="viewSlot" hidden></div>
 </header>
 
-<main>
+<main id="main">
   <section id="login" class="card" hidden>
     <form id="loginForm">
+      <p class="tagline" data-i18n="tagline"></p>
       <h2 data-i18n="login_title"></h2>
       <label for="code" class="sr-only" data-i18n="code_label"></label>
       <input id="code" type="password" autocomplete="current-password" required minlength="8">
-      <button type="submit" class="primary" data-i18n="code_save"></button>
+      <button type="submit" class="primary" data-i18n="code_save" data-i18n-aria="code_save"></button>
       <p id="loginMsg" class="error" role="alert"></p>
     </form>
-    <a class="button secondary" href="/sample.html" data-i18n="sample_link"></a>
+    <a class="button secondary" href="/sample.html" data-i18n="sample_link" data-i18n-aria="sample_link"></a>
+    <p class="muted disclaimer" data-i18n="footer"></p>
   </section>
 
   <section id="app" hidden>
@@ -35,7 +39,7 @@
   </section>
 </main>
 
-<footer data-i18n="footer"></footer>
+<nav id="tabbar" class="tabbar" hidden></nav>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

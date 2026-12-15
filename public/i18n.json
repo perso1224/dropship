@@ -342,7 +342,22 @@
     "assumptions_short": "Profit figures rest on the markup you choose.",
     "rules_unverified_short": "Tax values are unverified (low confidence).",
     "extreme_short": "The assumptions may not fit this product.",
-    "extreme_n_short": "{n} products below −100 % margin."
+    "extreme_n_short": "{n} products below −100 % margin.",
+    "nav_label": "Sections",
+    "tab_analyze": "Analyze",
+    "nav_analyze": "Analyze",
+    "nav_summary": "Summary",
+    "nav_products": "Products",
+    "nav_risks": "Risks",
+    "nav_assumptions": "Inputs",
+    "hero_worst": "weakest market: {market}",
+    "hero_counts": "{n} products, by their weakest market:",
+    "report_preparing": "Preparing the report…",
+    "report_empty": "No report yet.",
+    "go_analyze": "Go to Analyze",
+    "see_report": "See the report",
+    "close": "Close",
+    "sort_label": "Sort order"
   },
   "tr": {
     "app_title": "Mağaza Gerçeklik Testi",
@@ -687,6 +702,21 @@
     "assumptions_short": "Kâr rakamları seçtiğin markup'a dayanır.",
     "rules_unverified_short": "Vergi değerleri doğrulanmadı (düşük güven).",
     "extreme_short": "Varsayımlar bu ürüne uymayabilir.",
-    "extreme_n_short": "{n} üründe marj −%100'ün altında."
+    "extreme_n_short": "{n} üründe marj −%100'ün altında.",
+    "nav_label": "Bölümler",
+    "tab_analyze": "Analiz",
+    "nav_analyze": "Analiz",
+    "nav_summary": "Özet",
+    "nav_products": "Ürünler",
+    "nav_risks": "Riskler",
+    "nav_assumptions": "Varsayım",
+    "hero_worst": "en zayıf pazar: {market}",
+    "hero_counts": "{n} ürün, en zayıf pazarına göre:",
+    "report_preparing": "Rapor hazırlanıyor…",
+    "report_empty": "Henüz rapor yok.",
+    "go_analyze": "Analize git",
+    "see_report": "Raporu gör",
+    "close": "Kapat",
+    "sort_label": "Sıralama"
   }
 }

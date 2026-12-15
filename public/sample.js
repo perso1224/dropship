@@ -18,6 +18,7 @@ mountReport({ api, t, getLang, onRender: (fn) => renderers.push(fn), refreshHeal
 function render() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => el.setAttribute("aria-label", t(el.dataset.i18nAria)));
   document.querySelectorAll("button.lang").forEach((b) => { b.classList.toggle("on", b.dataset.lang === lang); b.setAttribute("aria-pressed", String(b.dataset.lang === lang)); });
   document.title = t("sample_page_title");
   renderers.forEach((fn) => fn());

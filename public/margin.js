@@ -4,7 +4,12 @@
 import { more } from "./ui.js";
 
 const MARKETS = ["US", "EU", "UK"];
-const DOT = { green: "🟢", yellow: "🟡", red: "🔴" };
+// Traffic-light marks: colour plus a distinct symbol (never colour alone).
+const DOT = {
+  green: '<span class="dot green" aria-hidden="true">✓</span>',
+  yellow: '<span class="dot yellow" aria-hidden="true">!</span>',
+  red: '<span class="dot red" aria-hidden="true">✕</span>',
+};
 
 export function createMargin({ api, t, esc, onChange }) {
   const st = { overrides: { markets: {}, enabledFees: null }, result: null, loading: false, error: null, key: "" };
@@ -57,7 +62,7 @@ export function createMargin({ api, t, esc, onChange }) {
       <input id="markup" type="range" min="1.5" max="5" step="0.1" value="${a.markup}">
       ${sens ? `<p class="sens">${esc(t("a_if_markup").replace("{x}×", x1(a.markup)))} ${r.markets.map((m) => `${t(`market_${m}`)} <strong>${pct(sens.byMarket[m])}</strong>`).join(" · ")} <span class="badge est">${t("estimate")}</span></p>` : ""}
       ${more({ t }, `<p>${t("assumptions_intro")}</p><p>${t("a_markup_help")}</p>`)}
-      <details ${pro ? "open" : ""}>
+      <details>
         <summary>${t("assumptions_all")}</summary>
         <div class="scroll"><table class="atable">
           <tr><th></th><th>${t("a_shipping")} (${esc(currency)})</th><th>${t("a_cac")} (${esc(currency)})</th><th>${t("a_vat_incl")}</th><th>${t("a_duty_payer")}</th></tr>
@@ -102,26 +107,30 @@ export function createMargin({ api, t, esc, onChange }) {
       <ul class="plain small">${x.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.publisher)}</a>: ${esc(s.what)}</li>`).join("")}</ul></div>`;
   }
 
-  function verdictHtml(currency) {
+  /** Mark plus a screen-reader label for a traffic light. */
+  const dot = (l) => `${DOT[l]}<span class="sr-only">${t(`light_${l}`)}</span>`;
+
+  function verdictHtml(currency, folded = false) {
     const r = st.result;
     if (!r) return "";
-    return `<section class="card"><h2>${t("verdict_title")} <span class="badge est">${t("estimate")}</span></h2>
+    const head = `<h2>${t("verdict_title")} <span class="badge est">${t("estimate")}</span></h2>`;
+    return `${folded ? `<details class="card acc"><summary>${head}</summary>` : `<section class="card">${head}`}
       <div class="verdicts">${r.summary.map((s) => `
         <div class="verdict ${s.light}">
-          <div class="vh">${DOT[s.light]} <strong>${t(`market_${s.market}`)}</strong> · ${t(`light_${s.light}`)}<span class="vcount">${DOT.green} ${s.counts.green} · ${DOT.yellow} ${s.counts.yellow} · ${DOT.red} ${s.counts.red}</span></div>
+          <div class="vh">${DOT[s.light]} <strong>${t(`market_${s.market}`)}</strong> · ${t(`light_${s.light}`)}<span class="vcount">${dot("green")} ${s.counts.green} · ${dot("yellow")} ${s.counts.yellow} · ${dot("red")} ${s.counts.red}</span></div>
           <div class="vnums"><span>${t("v_margin")}: <strong>${pct(s.medianMargin)}</strong></span><span>${t("v_cac")}: <strong>${money(s.medianBreakEvenCac, currency)}</strong></span></div>
           ${s.extreme ? `<div class="warn">⚠ ${esc(t("extreme_n_short").replace("{n}", s.extreme))}</div>` : ""}
         </div>`).join("")}</div>
       ${more({ t }, `<p>${t("verdict_help")}</p>${r.summary.some((s) => s.extreme) ? `<p>${t("extreme_note")}</p>` : ""}`)}
       ${r.skipped.length ? `<p class="warn">${esc(t("skipped_no_price").replace("{n}", r.skipped.length))}</p>` : ""}
-    </section>`;
+    ${folded ? "</details>" : "</section>"}`;
   }
 
   function productLines(id, currency) {
     const p = st.result?.products.find((x) => x.id === id);
     if (!p) return "";
     return `<div class="mlines">${Object.entries(p.byMarket).map(([m, x]) => `
-      <div class="mline"><span>${DOT[x.light]} ${t(`market_${m}`)}</span>
+      <div class="mline"><span>${dot(x.light)} ${t(`market_${m}`)}</span>
       <span>${t("m_margin")} <strong>${pct(x.marginAfterCac)}</strong> · ${t("m_cac")} <strong>${money(x.breakEvenCac, currency)}</strong></span></div>`).join("")}
       ${extremeNote(p)}
       <h3>${t("m_breakdown")} <span class="badge est">${t("estimate")}</span></h3>${breakdown(p, currency)}</div>`;
@@ -172,7 +181,7 @@ export function createMargin({ api, t, esc, onChange }) {
     const p = st.result?.products.find((x) => x.id === id);
     return markets.map((m) => {
       const x = p?.byMarket[m];
-      return x ? `<td class="c-${x.light}">${DOT[x.light]} ${pct(x.marginAfterCac)}${x.notes?.includes("assumptions_may_not_fit") ? ` <span title="${esc(t("extreme_note"))}">⚠</span>` : ""}</td><td>${money(x.breakEvenCac, currency)}</td>` : "<td>–</td><td>–</td>";
+      return x ? `<td class="c-${x.light}">${dot(x.light)} ${pct(x.marginAfterCac)}${x.notes?.includes("assumptions_may_not_fit") ? ` <span title="${esc(t("extreme_note"))}">⚠</span>` : ""}</td><td>${money(x.breakEvenCac, currency)}</td>` : "<td>–</td><td>–</td>";
     }).join("");
   }
 
@@ -194,10 +203,10 @@ export function createMargin({ api, t, esc, onChange }) {
 
   function lights(id) {
     const p = st.result?.products.find((x) => x.id === id);
-    return p ? Object.entries(p.byMarket).map(([m, x]) => `<span class="lt">${DOT[x.light]} ${t(`market_${m}`)} ${pct(x.marginAfterCac)}</span>`).join("") + extremeNote(p) : "";
+    return p ? Object.entries(p.byMarket).map(([m, x]) => `<span class="lt">${dot(x.light)} ${t(`market_${m}`)} ${pct(x.marginAfterCac)}</span>`).join("") + extremeNote(p) : "";
   }
 
-  return { compute, bodyFor, assumptionsHtml, verdictHtml, productLines, cells, worstMargin, worstLight, lights, bind, reset, state: st, pct, money, DOT };
+  return { compute, bodyFor, assumptionsHtml, verdictHtml, productLines, cells, worstMargin, worstLight, lights, bind, reset, state: st, pct, money, DOT, dot };
 }
 
 export { MARKETS };
